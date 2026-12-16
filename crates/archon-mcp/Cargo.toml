@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+archon-policy = { path = "../archon-policy" }
 # Issue 340: every child is built through `archon_shell::spawn`.
 archon-shell = { path = "../archon-shell" }
 archon-observability = { path = "../archon-observability" }

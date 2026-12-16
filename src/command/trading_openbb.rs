@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use crate::cli_args::{TradingCliOhlcvFormat, TradingCliOpenBbAction, TradingCliOpenBbMode};
 use crate::command::trading_io::{read_json, write_or_render};
 
-use super::trading_tools::{openbb_bin, openbb_health, openbb_venv_dir, project_root};
+use super::trading_tools::{openbb_bin, openbb_health, project_root};
 
 pub(crate) fn render_openbb(action: &TradingCliOpenBbAction) -> Result<String> {
     match action {
@@ -45,11 +45,11 @@ fn render_status(target: Option<&PathBuf>) -> Result<String> {
         std::env::var("OPENBB_API_URL").unwrap_or_else(|_| "http://127.0.0.1:6900".into());
     let api_bin = openbb_bin(&root, "openbb-api");
     let py_bin = openbb_bin(&root, "python");
-    let venv = openbb_venv_dir(&root);
+    let health = openbb_health(&root);
     Ok([
         "OpenBB runtime".to_string(),
         format!("  project: {}", root.display()),
-        format!("  venv: {}", openbb_health(&venv)),
+        format!("  venv: {health}"),
         format!("  python: {}", path_state(&py_bin)),
         format!("  openbb-api: {}", path_state(&api_bin)),
         format!("  OPENBB_API_URL: {api_url}"),

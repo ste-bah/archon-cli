@@ -79,6 +79,17 @@ struct RawRetrievalPolicy {
     semantic_weight: Option<f64>,
 }
 
+impl RawDocsPolicy {
+    pub(super) fn restrict_workspace(&mut self) {
+        self.vlm = None;
+        if let Some(pdf) = &mut self.pdf {
+            pdf.marker_python = None;
+            pdf.marker_sidecar = None;
+            pdf.marker_url = None;
+        }
+    }
+}
+
 pub(super) fn apply_docs(policy: &mut DocsPolicy, raw: RawDocsPolicy) {
     if let Some(vlm) = raw.vlm {
         apply_legacy_vlm(&mut policy.vlm, vlm);

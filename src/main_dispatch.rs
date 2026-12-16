@@ -21,6 +21,7 @@ pub(crate) async fn handle_subcommand(
     working_dir_for_config: &PathBuf,
 ) -> Result<()> {
     match command {
+        Commands::Trust { action } => crate::workspace_trust::manage(&action),
         command @ (Commands::Login
         | Commands::Logout
         | Commands::Auth(_)
@@ -46,7 +47,9 @@ pub(crate) async fn handle_subcommand(
         | Commands::Cognitive { .. }
         | Commands::Briefing { .. }
         | Commands::Pipeline { .. }
-        | Commands::Workflow { .. }) => handle_learning_command(command, config, env_vars).await,
+        | Commands::Workflow { .. }) => {
+            handle_learning_command(command, config, env_vars, resolved_flags.bare_mode).await
+        }
         command @ (Commands::RunAgentAsync(RunAgentAsyncArgs { .. })
         | Commands::TaskStatus(TaskStatusArgs { .. })
         | Commands::TaskResult(TaskResultArgs { .. })
@@ -191,13 +194,19 @@ async fn handle_learning_command(
     command: Commands,
     config: &ArchonConfig,
     env_vars: &ArchonEnvVars,
+    bare: bool,
 ) -> Result<()> {
     match command {
         Commands::Behaviour { action } => {
             crate::command::behaviour::handle_behaviour_command(&action, config).await
         }
         Commands::Agent { action } => {
-            crate::command::agent_evolve::handle_agent_command(&action, config).await
+            crate::command::agent_evolve::handle_agent_command(
+                &action,
+                config,
+                crate::runtime::hooks::hooks_disabled(bare, env_vars),
+            )
+            .await
         }
         Commands::Learning { action } => {
             crate::command::learning::handle_learning_command(action, config).await

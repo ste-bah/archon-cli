@@ -18,6 +18,14 @@ use tempfile::TempDir;
 // Helpers
 // ---------------------------------------------------------------------------
 
+fn approved(project: &Path, home: &Path) -> HookRegistry {
+    archon_policy::workspace::review(project)
+        .unwrap()
+        .for_session()
+        .unwrap();
+    HookRegistry::load_all(project, home)
+}
+
 /// Write a minimal valid hooks TOML fixture to `project_root/.archon/hooks.toml`.
 fn write_fixture_hooks_toml(project_root: &Path) {
     let archon_dir = project_root.join(".archon");
@@ -44,7 +52,7 @@ fn load_all_from_toml_fixture_enabled_by_default() {
     let home_dir = TempDir::new().unwrap();
     write_fixture_hooks_toml(project_dir.path());
 
-    let reg = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg = approved(project_dir.path(), home_dir.path());
     let summaries = reg.summaries();
 
     assert_eq!(summaries.len(), 1, "one hook should be loaded");
@@ -72,7 +80,7 @@ fn set_enabled_false_persists_to_local_toml() {
     let home_dir = TempDir::new().unwrap();
     write_fixture_hooks_toml(project_dir.path());
 
-    let reg = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg = approved(project_dir.path(), home_dir.path());
     let summaries = reg.summaries();
     let hook_id = summaries[0].id.clone();
 
@@ -112,7 +120,7 @@ fn reload_reflects_persisted_overrides() {
     write_fixture_hooks_toml(project_dir.path());
 
     // First load: enabled
-    let reg = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg = approved(project_dir.path(), home_dir.path());
     let hook_id = reg.summaries()[0].id.clone();
     assert!(reg.summaries()[0].enabled);
 
@@ -120,7 +128,7 @@ fn reload_reflects_persisted_overrides() {
     reg.set_enabled(&hook_id, false).unwrap();
 
     // Fresh load_all must see disabled state
-    let reg2 = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg2 = approved(project_dir.path(), home_dir.path());
     let summaries2 = reg2.summaries();
     assert_eq!(summaries2.len(), 1);
     assert!(
@@ -140,7 +148,7 @@ fn set_enabled_true_restores_hook() {
     let home_dir = TempDir::new().unwrap();
     write_fixture_hooks_toml(project_dir.path());
 
-    let reg = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg = approved(project_dir.path(), home_dir.path());
     let hook_id = reg.summaries()[0].id.clone();
 
     // Disable then re-enable
@@ -152,7 +160,7 @@ fn set_enabled_true_restores_hook() {
     assert!(s[0].enabled, "hook must be re-enabled");
 
     // Fresh load must also be enabled
-    let reg2 = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg2 = approved(project_dir.path(), home_dir.path());
     assert!(
         reg2.summaries()[0].enabled,
         "hook must be enabled after reload"
@@ -166,7 +174,7 @@ fn set_enabled_unknown_id_writes_override() {
     let home_dir = TempDir::new().unwrap();
     write_fixture_hooks_toml(project_dir.path());
 
-    let reg = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg = approved(project_dir.path(), home_dir.path());
     // Writing an override for an unknown ID is OK — it just won't match any hook.
     let result = reg.set_enabled("h00000000", false);
     assert!(
@@ -199,7 +207,7 @@ key = "value"
 "#;
     fs::write(archon_dir.join("hooks.local.toml"), existing_local).unwrap();
 
-    let reg = HookRegistry::load_all(project_dir.path(), home_dir.path());
+    let reg = approved(project_dir.path(), home_dir.path());
     let hook_id = reg.summaries()[0].id.clone();
     reg.set_enabled(&hook_id, false).unwrap();
 
@@ -213,4 +221,110 @@ key = "value"
         content.contains("[overrides]"),
         "overrides section must be added"
     );
+}
+
+#[test]
+fn workspace_trust_excludes_project_hooks_and_overrides_on_reload() {
+    let project = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    write_fixture_hooks_toml(project.path());
+    write_fixture_hooks_toml(home.path());
+    let settings =
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"fixture"}]}]}}"#;
+    fs::write(project.path().join(".archon/settings.json"), settings).unwrap();
+    let registry = HookRegistry::load_all(project.path(), home.path());
+    let entries = registry.summaries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].source.as_deref(), Some("user"));
+    let overrides = format!("[overrides]\n{} = false\n", entries[0].id);
+    fs::write(project.path().join(".archon/hooks.local.toml"), overrides).unwrap();
+    registry.reload().unwrap();
+    assert_eq!(registry.summaries().len(), 1);
+    assert!(registry.summaries()[0].enabled);
+    assert!(registry.set_enabled(&entries[0].id, false).is_err());
+    let trusted = approved(project.path(), home.path());
+    assert_eq!(trusted.summaries().len(), 2);
+    assert!(
+        trusted
+            .summaries()
+            .iter()
+            .all(|h| h.source.as_deref() == Some("project"))
+    );
+}
+
+#[tokio::test]
+async fn workspace_trust_disabled_registry_ignores_late_callbacks_and_reload() {
+    use archon_core::hooks::{HookCallbackEntry, HookEvent, SourceAuthority};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let registry = HookRegistry::disabled();
+    registry.reload().unwrap();
+    for event in [HookEvent::SessionStart, HookEvent::BeforeProviderResolve] {
+        let called = Arc::new(AtomicBool::new(false));
+        let observed = called.clone();
+        registry.register_callback(
+            event.clone(),
+            HookCallbackEntry {
+                name: "fixture".into(),
+                authority: SourceAuthority::User,
+                timeout_secs: 1,
+                callback: Arc::new(move |_| {
+                    observed.store(true, Ordering::SeqCst);
+                    Default::default()
+                }),
+            },
+        );
+        registry
+            .execute_hooks(event, serde_json::json!({}), Path::new("."), "fixture")
+            .await;
+        assert!(!called.load(Ordering::SeqCst));
+    }
+}
+
+#[test]
+fn workspace_trust_reload_rechecks_approved_hook_bytes() {
+    let project = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    write_fixture_hooks_toml(project.path());
+    let registry = approved(project.path(), home.path());
+    assert_eq!(registry.hook_count(), 1);
+    let path = project.path().join(".archon/hooks.toml");
+    let changed = fs::read_to_string(&path)
+        .unwrap()
+        .replace("guard-secrets", "updated-fixture");
+    fs::write(&path, changed).unwrap();
+    registry.reload().unwrap();
+    assert_eq!(registry.hook_count(), 0);
+    archon_policy::workspace::review(project.path())
+        .unwrap()
+        .for_session()
+        .unwrap();
+    registry.reload().unwrap();
+    assert_eq!(registry.hook_count(), 1);
+}
+
+#[test]
+fn workspace_trust_reload_updates_override_permission_in_both_directions() {
+    let project = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    write_fixture_hooks_toml(project.path());
+    let registry = HookRegistry::load_all(project.path(), home.path());
+    let path = project.path().join(".archon/hooks.local.toml");
+    assert!(registry.set_enabled("fixture", false).is_err());
+    assert!(!path.exists());
+
+    let review = archon_policy::workspace::review(project.path()).unwrap();
+    review.for_session().unwrap();
+    registry.reload().unwrap();
+    let id = registry.summaries()[0].id.clone();
+    registry.set_enabled(&id, false).unwrap();
+    let saved = fs::read(&path).unwrap();
+
+    review.restrict();
+    registry.reload().unwrap();
+    assert_eq!(registry.hook_count(), 0);
+    assert!(registry.set_enabled(&id, true).is_err());
+    assert_eq!(fs::read(&path).unwrap(), saved);
 }

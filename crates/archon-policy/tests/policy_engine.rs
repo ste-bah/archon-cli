@@ -80,7 +80,7 @@ semantic_weight = 0.3
 "#,
     );
     let load = load_policy_from_sources(&[PolicySource {
-        label: "workspace",
+        label: "user",
         path,
     }])
     .unwrap();
@@ -360,7 +360,7 @@ fn repository_policy_template_parses_all_vlm_provider_fields() {
         .join(".archon")
         .join("policy.example.toml");
     let load = load_policy_from_sources(&[PolicySource {
-        label: "workspace",
+        label: "user",
         path: path.clone(),
     }])
     .unwrap_or_else(|e| panic!("load {}: {e}", path.display()));

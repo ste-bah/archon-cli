@@ -7,6 +7,15 @@ impl HookRegistry {
     /// Enable or disable a hook by id, persisting to
     /// `<project_root>/.archon/hooks.local.toml`.
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), HookError> {
+        let trusted = self
+            .project_trusted
+            .lock()
+            .map_err(|_| HookError::ConfigError("Cannot verify project hook approval".into()))?;
+        if !*trusted {
+            return Err(HookError::ConfigError(
+                "Project hook overrides require workspace approval".into(),
+            ));
+        }
         // Update in-memory override.
         {
             let mut overrides = self
@@ -22,13 +31,7 @@ impl HookRegistry {
 
     /// Read `[overrides]` from `<project_root>/.archon/hooks.local.toml` and
     /// merge into the in-memory `enabled_overrides` map.
-    pub(super) fn load_overrides(&self) {
-        let path = self.project_root.join(".archon/hooks.local.toml");
-        let content = match std::fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(_) => return,
-        };
-
+    pub(super) fn load_overrides(&self, content: &str) {
         // Parse the TOML looking for [overrides] section.
         let mut in_overrides = false;
         let mut overrides = HashMap::new();
@@ -162,7 +165,13 @@ matchers = [
 "#;
         std::fs::write(archon_dir.join("hooks.toml"), fixture).unwrap();
 
-        let reg = HookRegistry::load_all(project_dir.path(), home_dir.path());
+        let reg = {
+            archon_policy::workspace::review(project_dir.path())
+                .unwrap()
+                .for_session()
+                .unwrap();
+            HookRegistry::load_all(project_dir.path(), home_dir.path())
+        };
         let summaries = reg.summaries();
         assert_eq!(summaries.len(), 1);
         assert!(summaries[0].enabled, "hook must default to enabled");
@@ -182,7 +191,13 @@ matchers = [
         assert!(content.contains(&hook_id), "must contain the hook id");
 
         // Reload and verify the hook is now disabled.
-        let reg2 = HookRegistry::load_all(project_dir.path(), home_dir.path());
+        let reg2 = {
+            archon_policy::workspace::review(project_dir.path())
+                .unwrap()
+                .for_session()
+                .unwrap();
+            HookRegistry::load_all(project_dir.path(), home_dir.path())
+        };
         let summaries2 = reg2.summaries();
         assert_eq!(summaries2.len(), 1);
         assert!(

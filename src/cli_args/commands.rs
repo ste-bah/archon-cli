@@ -17,6 +17,11 @@ use super::{
 #[allow(clippy::large_enum_variant)]
 #[derive(Subcommand, Debug)]
 pub enum Commands {
+    /// Manage exact-folder approvals in the user policy
+    Trust {
+        #[command(subcommand)]
+        action: TrustAction,
+    },
     /// Authenticate with Anthropic via OAuth PKCE flow (deprecated alias for `auth login`)
     Login,
     /// Sign out of Anthropic (deprecated alias for `auth logout`)
@@ -202,3 +207,16 @@ pub enum Commands {
 #[path = "commands_args.rs"]
 pub(super) mod commands_args;
 pub use commands_args::*;
+
+#[derive(Subcommand, Debug)]
+pub enum TrustAction {
+    /// Review and approve sensitive project settings for this folder
+    Add {
+        #[arg(default_value = ".")]
+        folder: std::path::PathBuf,
+    },
+    /// Show the approved folders and whether review is needed
+    List,
+    /// Revoke approval for a folder
+    Remove { folder: std::path::PathBuf },
+}

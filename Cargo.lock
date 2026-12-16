@@ -513,6 +513,7 @@ dependencies = [
  "archon-memory",
  "archon-observability",
  "archon-permissions",
+ "archon-policy",
  "archon-pty",
  "archon-session",
  "archon-shell",
@@ -787,6 +788,7 @@ version = "1.9.3"
 dependencies = [
  "anyhow",
  "archon-observability",
+ "archon-policy",
  "archon-shell",
  "archon-tools",
  "async-trait",
@@ -966,10 +968,14 @@ name = "archon-policy"
 version = "1.9.3"
 dependencies = [
  "dirs",
+ "fs2",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.18",
  "toml",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]

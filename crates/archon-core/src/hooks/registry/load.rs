@@ -14,6 +14,37 @@ pub(super) struct SettingsJson {
 }
 
 impl HookRegistry {
+    /// Remain inert on reload and even if a plugin registers a later callback.
+    pub fn disabled() -> Self {
+        Self {
+            disabled: true,
+            ..Self::new()
+        }
+    }
+
+    pub fn allows_agent_hooks(
+        &self,
+        def: &crate::agents::definition::CustomAgentDefinition,
+    ) -> bool {
+        use crate::agents::definition::AgentSource;
+        if self.disabled {
+            return false;
+        }
+        let file = match &def.source {
+            AgentSource::BuiltIn | AgentSource::User => return true,
+            AgentSource::Project => format!(".archon/agents/custom/{}/meta.json", def.agent_type),
+            AgentSource::Plugin(plugin) => {
+                let Some(name) = def.agent_type.strip_prefix(&format!("{plugin}:")) else {
+                    return false;
+                };
+                format!(".archon/plugins/{plugin}/agents/{name}/meta.json")
+            }
+        };
+        def.hooks.as_ref().is_some_and(|hooks| {
+            archon_policy::workspace::agent_hooks_allowed(&self.project_root, &file, hooks)
+        })
+    }
+
     /// Parse `.archon/settings.json` and populate from `"hooks"` field.
     /// Returns `Err` only on JSON parse failure.
     pub fn load_from_settings_json(json: &str) -> Result<Self, HookError> {
@@ -27,93 +58,67 @@ impl HookRegistry {
         Ok(registry)
     }
 
-    /// Load hooks from all 5 sources in order, with deduplication and authority tagging.
+    /// Load user and policy hooks, adding project sources only with explicit trust.
     /// Deduplication: by `(event, hook_type, command)` -- later source wins.
     /// Stores project_root and home_dir for later `reload()` and `set_enabled()`.
     pub fn load_all(project_root: &Path, home_dir: &Path) -> Self {
+        let files = archon_policy::workspace::approved_hook_files(project_root);
         let mut registry = Self::new();
+        registry.project_trusted = std::sync::Mutex::new(files.is_some());
         registry.project_root = project_root.to_path_buf();
         registry.home_dir = home_dir.to_path_buf();
 
-        // 1. settings.json (backward compat, with .claude fallback)
-        let new_settings = project_root.join(".archon/settings.json");
-        let old_settings = project_root.join(".claude/settings.json");
-        let settings_path = if new_settings.exists() {
-            new_settings
-        } else if old_settings.exists() {
-            tracing::warn!(
-                "Loading from deprecated path {}. Rename to {} to suppress this warning.",
-                old_settings.display(),
-                new_settings.display()
-            );
-            old_settings
-        } else {
-            new_settings
+        let files = files.unwrap_or_default();
+        let project_file = |name: &str| {
+            files
+                .get(&format!(".archon/{name}"))
+                .or_else(|| files.get(&format!(".claude/{name}")))
         };
-        if let Ok(json_str) = std::fs::read_to_string(&settings_path)
-            && let Ok(settings) = serde_json::from_str::<SettingsJson>(&json_str)
+        if let Some(json) = project_file("settings.json")
+            && let Ok(settings) = serde_json::from_str::<SettingsJson>(json)
         {
             for (event, matchers) in settings.hooks {
                 registry.register_matchers(event, matchers, Some("project"));
             }
         }
-
-        // 2-5. TOML sources (with .claude fallback for backward compat)
-        let sources: [(std::path::PathBuf, std::path::PathBuf, &str); 4] = [
-            (
-                home_dir.join(".archon/hooks.toml"),
-                home_dir.join(".claude/hooks.toml"),
-                "user",
-            ),
-            (
-                project_root.join(".archon/hooks.toml"),
-                project_root.join(".claude/hooks.toml"),
-                "project",
-            ),
-            (
-                project_root.join(".archon/hooks.local.toml"),
-                project_root.join(".claude/hooks.local.toml"),
-                "local",
-            ),
-            (
-                home_dir.join(".archon/policy/hooks.toml"),
-                home_dir.join(".claude/policy/hooks.toml"),
-                "policy",
-            ),
-        ];
-
-        for (new_path, old_path, source_tag) in &sources {
-            let effective_path = if new_path.exists() {
-                new_path
-            } else if old_path.exists() {
-                tracing::warn!(
-                    "Loading from deprecated path {}. Rename to {} to suppress this warning.",
-                    old_path.display(),
-                    new_path.display()
-                );
-                old_path
+        for (name, tag) in [
+            ("hooks.toml", "user"),
+            ("hooks.toml", "project"),
+            ("hooks.local.toml", "local"),
+            ("policy/hooks.toml", "policy"),
+        ] {
+            let settings = if matches!(tag, "project" | "local") {
+                project_file(name).and_then(|s| toml_loader::parse_hooks_toml(s).ok())
             } else {
-                new_path
+                let path = home_dir.join(".archon").join(name);
+                let path = if path.exists() {
+                    path
+                } else {
+                    home_dir.join(".claude").join(name)
+                };
+                toml_loader::load_hooks_from_toml(&path).ok()
             };
-            if let Ok(settings) = toml_loader::load_hooks_from_toml(effective_path) {
-                for (event, matchers) in settings {
-                    registry.register_matchers(event, matchers, Some(source_tag));
-                }
+            for (event, matchers) in settings.unwrap_or_default() {
+                registry.register_matchers(event, matchers, Some(tag));
             }
         }
-
-        // Deduplicate by (event, hook_type, command) -- keep last
         registry.deduplicate();
-
-        // Load and apply per-id enabled/disabled overrides from hooks.local.toml
-        registry.load_overrides();
-
+        if let Some(raw) = files.get(".archon/hooks.local.toml") {
+            registry.load_overrides(raw);
+        }
         registry
     }
 
     /// Re-load all hook sources from disk and replace internal state.
     /// Preserves the stored `project_root` and `home_dir`.
     pub fn reload(&self) -> Result<(), HookError> {
+        if self.disabled || self.home_dir.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let mut trusted = self
+            .project_trusted
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let fresh = Self::load_all(&self.project_root, &self.home_dir);
 
         // Replace entries
@@ -134,6 +139,7 @@ impl HookRegistry {
             .write()
             .unwrap_or_else(|p| p.into_inner());
         *overrides = fresh_overrides;
+        *trusted = fresh.project_trusted.into_inner().unwrap_or(false);
 
         Ok(())
     }

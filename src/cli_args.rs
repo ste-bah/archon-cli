@@ -25,8 +25,8 @@ pub use agent_actions::{AgentAction, AgentEvolveAction};
 pub use agent_actions::agent_actions_args::*;
 pub use auth::{AuthArgs, AuthProviderKind, AuthSubcommand, ChatArgs};
 pub use cognitive_actions::{CognitiveAction, CognitiveDaemonAction};
-pub use commands::Commands;
 pub use commands::commands_args::*;
+pub use commands::{Commands, TrustAction};
 pub use data_actions::data_actions_args::*;
 pub use data_actions::{
     BehaviourAction, ConstellationAction, DocsAction, DocsIndexDaemonAction, KbAction,

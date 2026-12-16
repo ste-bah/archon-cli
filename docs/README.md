@@ -87,6 +87,8 @@ User-facing documentation for the Rust port of the archon strategic engineering 
 
 ## Security and sandboxing
 
+- [Approve folders, review changes and revoke trust](policy.md#folder-approval)
+
 - [Sandboxing](security/sandboxing.md) — backend model, safety posture, and routing decisions
 - [Sandbox cookbook](cookbook/sandbox-real-world-use-cases.md) — plain-English real-world Docker, OpenShell, SSH, and mode examples
 - [Tool preflight](security/tool-preflight.md) — pre-execution permission and sandbox checks

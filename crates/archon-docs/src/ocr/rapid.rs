@@ -8,11 +8,14 @@ use crate::errors::DocsError;
 use crate::models::PageOffset;
 
 pub async fn extract_image_with_rapidocr(path: &Path) -> Result<OcrExtractResult, DocsError> {
+    run_rapidocr(path, RAPID_OCR_SCRIPT).await
+}
+
+async fn run_rapidocr(path: &Path, script: &str) -> Result<OcrExtractResult, DocsError> {
     let started = Instant::now();
-    let mut command = archon_shell::spawn::tokio_command(python_bin());
+    let mut command =
+        tokio::process::Command::from(archon_shell::spawn::isolated_python(python_bin(), script));
     command
-        .arg("-c")
-        .arg(RAPID_OCR_SCRIPT)
         .arg(path)
         .arg(min_score().to_string())
         // Bounded: a wedged interpreter is killed on the timeout drop, not left hanging a worker.
@@ -336,11 +339,10 @@ mod tests {
         }
 
         let temp = tempfile::tempdir().unwrap();
-        let package = temp.path().join("rapidocr");
-        fs::create_dir(&package).unwrap();
-        fs::write(
-            package.join("__init__.py"),
-            r#"
+        // Supply the mock in memory. An isolated interpreter ignores PYTHONPATH.
+        let fixture = r#"
+import sys
+assert sys.flags.isolated
 class RapidOCROutput:
     def __init__(self):
         self.txts = ("Keep this text", "12/34")
@@ -349,17 +351,17 @@ class RapidOCROutput:
 class RapidOCR:
     def __call__(self, image_path):
         return RapidOCROutput()
-"#,
-        )
-        .unwrap();
+sys.modules["rapidocr_onnxruntime"] = sys.modules[__name__]
+"#;
         let image = temp.path().join("image.png");
         fs::write(&image, b"not-really-an-image").unwrap();
 
         let _python_guard = EnvGuard::set("ARCHON_RAPIDOCR_PYTHON", "python3");
-        let _pythonpath_guard = EnvGuard::set("PYTHONPATH", temp.path().to_string_lossy().as_ref());
         let _engine_guard = EnvGuard::remove("ARCHON_OCR_ENGINE");
 
-        let result = extract_image_with_rapidocr(&image).await.unwrap();
+        let result = run_rapidocr(&image, &format!("{fixture}{RAPID_OCR_SCRIPT}"))
+            .await
+            .unwrap();
         assert_eq!(result.full_text, "Keep this text");
     }
 

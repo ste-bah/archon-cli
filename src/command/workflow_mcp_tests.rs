@@ -183,8 +183,21 @@ async fn project_and_global_mcp_child() {
         .await
         .expect("a broken user-global server alone is not fatal");
 
+    std::fs::write(
+        without.path().join(".mcp.json"),
+        servers("unapproved-tools"),
+    )
+    .unwrap();
+    install(without.path().to_path_buf())
+        .await
+        .expect("unapproved project is skipped");
+
     let with = tempfile::tempdir().unwrap();
     std::fs::write(with.path().join(".mcp.json"), servers("project-tools")).unwrap();
+    archon_policy::workspace::review(with.path())
+        .unwrap()
+        .for_session()
+        .unwrap();
     let error = install(with.path().to_path_buf())
         .await
         .map(|_| ())

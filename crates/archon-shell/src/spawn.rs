@@ -46,6 +46,19 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// Run a bundled Python snippet without imports from cwd, PYTHONPATH or user site.
+pub fn isolated_python(program: impl AsRef<OsStr>, script: &str) -> Command {
+    let mut cmd = command(program);
+    cmd.args(["-I", "-c", script]);
+    cmd
+}
+
+#[test]
+fn workspace_trust_python_isolation_precedes_inline_code() {
+    let cmd = isolated_python("python3", "pass");
+    assert!(cmd.get_args().eq(["-I", "-c", "pass"]));
+}
+
 /// A `tokio` command for `program` whose child inherits only its stdio.
 pub fn tokio_command(program: impl AsRef<OsStr>) -> tokio::process::Command {
     tokio::process::Command::from(command(program))

@@ -202,6 +202,18 @@ These refine `--sessions`. `--branch` and `--dir` require `--sessions`.
 | `--init` / `--init-only` | Run init hooks then continue / exit |
 | `--disable-slash-commands` | Disable slash command parsing |
 
+### Project trust
+
+| Command | Purpose |
+|---|---|
+| `archon trust add [FOLDER]` | Review and approve or reapprove one folder in a terminal. Defaults to the current directory. |
+| `archon trust list` | Show saved folders and their review status. |
+| `archon trust remove <FOLDER>` | Revoke one approval in your user policy. |
+
+The interactive startup choices are permanent, session only and restricted
+(default). Unattended work never grants approval. See [folder approval](../policy.md#folder-approval)
+for multiple folders, fingerprints and changed settings.
+
 ### Remote / web
 
 | Flag | Purpose |

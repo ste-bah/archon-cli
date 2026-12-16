@@ -31,6 +31,7 @@ pub(crate) mod session;
 pub(crate) mod session_loop;
 pub(crate) mod setup;
 mod slash_context;
+mod workspace_trust;
 
 use anyhow::Result;
 use clap::Parser;
@@ -82,6 +83,11 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     let cli = Cli::parse();
+    // Trust management must work even when a project's config is invalid.
+    if let Some(cli_args::Commands::Trust { action }) = &cli.command {
+        return workspace_trust::manage(action);
+    }
+    workspace_trust::startup(&cli)?;
     let bootstrap = main_bootstrap::bootstrap(&cli)?;
     if cli.init || cli.init_only {
         crate::command::pipeline_agents::sync(&bootstrap.working_dir_for_config, false)?;

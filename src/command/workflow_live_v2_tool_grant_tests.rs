@@ -220,9 +220,15 @@ fn typed_required_tools_still_binds_permitted_mcp_after_context_projection() {
             depends_on: vec![],
             input,
         };
-        assert!(
+        let has_fetch = || {
             crate::command::workflow_live::workflow_live_mcp::allowed_mcp_tools(&stage)
                 .contains(&"mcp__sample__fetch".to_owned())
-        );
+        };
+        let review = archon_policy::workspace::review(dir.path()).unwrap();
+        assert!(!has_fetch());
+        review.for_session().unwrap();
+        assert!(has_fetch());
+        review.restrict();
+        assert!(!has_fetch());
     }
 }

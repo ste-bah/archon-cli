@@ -356,6 +356,10 @@ fn mcp_project() -> tempfile::TempDir {
         }"#,
     )
     .expect("write MCP config");
+    archon_policy::workspace::review(project.path())
+        .unwrap()
+        .for_session()
+        .unwrap();
     project
 }
 

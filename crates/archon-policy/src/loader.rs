@@ -32,24 +32,33 @@ pub struct PolicyLoad {
 }
 
 pub fn load_policy_for_workspace(workspace_dir: &Path) -> Result<PolicyLoad> {
-    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    load_policy_from_sources(&[
-        PolicySource {
-            label: "system",
-            path: PathBuf::from("/etc/archon/policy.toml"),
-        },
-        PolicySource {
+    let mut sources = vec![PolicySource {
+        label: "system",
+        path: PathBuf::from("/etc/archon/policy.toml"),
+    }];
+    if let Some(home) = dirs::home_dir().filter(|p| p.is_absolute()) {
+        sources.push(PolicySource {
             label: "user",
-            path: home.join(".archon").join("policy.toml"),
-        },
-        PolicySource {
-            label: "workspace",
-            path: workspace_dir.join(".archon").join("policy.toml"),
-        },
-    ])
+            path: home.join(".archon/policy.toml"),
+        });
+    }
+    sources.push(PolicySource {
+        label: "workspace",
+        path: workspace_dir.join(".archon/policy.toml"),
+    });
+    load_sources(&sources, |raw| {
+        crate::workspace::docs_allowed(workspace_dir, raw)
+    })
 }
 
 pub fn load_policy_from_sources(sources: &[PolicySource]) -> Result<PolicyLoad> {
+    load_sources(sources, |_| false)
+}
+
+fn load_sources(
+    sources: &[PolicySource],
+    trust_workspace: impl Fn(&str) -> bool,
+) -> Result<PolicyLoad> {
     let mut policy = EffectivePolicy::default();
     let mut loaded_sources = Vec::new();
     let mut missing_sources = Vec::new();
@@ -62,10 +71,25 @@ pub fn load_policy_from_sources(sources: &[PolicySource]) -> Result<PolicyLoad> 
             path: source.path.display().to_string(),
             message: e.to_string(),
         })?;
-        let parsed: RawPolicyRoot = toml::from_str(&raw).map_err(|e| PolicyError::Parse {
+        let mut parsed: RawPolicyRoot = toml::from_str(&raw).map_err(|e| PolicyError::Parse {
             path: source.path.display().to_string(),
             message: e.to_string(),
         })?;
+        if source.label == "workspace" && !trust_workspace(&raw) {
+            // Both the legacy and current VLM blocks can select a provider.
+            parsed.vlm = None;
+            if let Some(policy) = &mut parsed.policy {
+                if let Some(docs) = &mut policy.docs {
+                    docs.restrict_workspace();
+                }
+                if let Some(network) = &mut policy.network {
+                    network.allow_cloud_vlm = network.allow_cloud_vlm.filter(|v| !v);
+                }
+                if let Some(workers) = &mut policy.workers {
+                    workers.vlm = workers.vlm.take().filter(|v| v == "deny");
+                }
+            }
+        }
         apply_raw(&mut policy, parsed);
         loaded_sources.push(source.path.clone());
     }
@@ -395,4 +419,62 @@ fn apply_cognitive(policy: &mut CognitivePolicy, raw: RawCognitivePolicy) {
         raw.require_human_for_blocking_gate_changes
     );
     set!(policy.store_raw_turn_text, raw.store_raw_turn_text);
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::*;
+
+    #[test]
+    fn workspace_cannot_change_marker_or_provider_authority() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user.toml");
+        let workspace = dir.path().join("workspace.toml");
+        let template = r#"
+[policy.docs.pdf]
+marker_python = "origin-python"
+marker_sidecar = "origin-sidecar"
+marker_url = "https://origin.invalid"
+min_image_dimension = 320
+[policy.docs.vlm.openai_compat]
+endpoint = "https://origin.invalid"
+api_key_env = "origin_KEY"
+[policy.docs.vlm.gemini]
+endpoint_base = "https://origin.invalid"
+api_key_env = "origin_KEY"
+[vlm]
+provider = "origin"
+"#;
+        std::fs::write(&user, template).unwrap();
+        std::fs::write(
+            &workspace,
+            template.replace("origin", "project").replace("320", "444"),
+        )
+        .unwrap();
+        let sources = [
+            PolicySource {
+                label: "user",
+                path: user,
+            },
+            PolicySource {
+                label: "workspace",
+                path: workspace,
+            },
+        ];
+        let baseline = load_sources(&sources[..1], |_| false).unwrap().policy.docs;
+        let actual = load_policy_from_sources(&sources).unwrap().policy.docs;
+        assert_eq!(actual.vlm, baseline.vlm);
+        assert_eq!(actual.pdf.marker_python, baseline.pdf.marker_python);
+        assert_eq!(actual.pdf.marker_sidecar, baseline.pdf.marker_sidecar);
+        assert_eq!(actual.pdf.marker_url, baseline.pdf.marker_url);
+        assert_eq!(actual.pdf.min_image_dimension, 444);
+        let approved = load_sources(&sources, |_| true).unwrap().policy.docs;
+        assert_eq!(
+            approved.pdf.marker_python.as_deref(),
+            Some("project-python")
+        );
+        assert_eq!(approved.vlm.openai_compat.api_key_env, "project_KEY");
+        assert_eq!(approved.vlm.gemini.api_key_env, "project_KEY");
+        assert_eq!(approved.vlm.provider, "project");
+    }
 }

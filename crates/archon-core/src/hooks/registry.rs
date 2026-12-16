@@ -58,6 +58,9 @@ pub struct HookSummary {
 /// Loaded once at startup from `.archon/settings.json` and optionally
 /// extended at runtime by plugins via `register_matchers`.
 pub struct HookRegistry {
+    disabled: bool,
+    /// Keep writes to project overrides serialized with approval changes on reload.
+    project_trusted: Mutex<bool>,
     async_diagnostics: std::sync::Arc<super::async_diagnostics::AsyncHookDiagnosticStore>,
     entries: RwLock<HashMap<HookEvent, Vec<HookEntry>>>,
     /// Per-id enabled/disabled toggles persisted to
@@ -104,25 +107,14 @@ fn name_no_progress_stop(
 impl HookRegistry {
     /// Create an empty registry with no paths set (for tests).
     pub fn new() -> Self {
-        Self {
-            async_diagnostics: std::sync::Arc::new(
-                super::async_diagnostics::AsyncHookDiagnosticStore::new(),
-            ),
-            entries: RwLock::new(HashMap::new()),
-            enabled_overrides: RwLock::new(HashMap::new()),
-            once_fired: Mutex::new(HashSet::new()),
-            config: HookExecutionConfig::default(),
-            http_transport: Default::default(),
-            callbacks: RwLock::new(HashMap::new()),
-            session_hooks: RwLock::new(HashMap::new()),
-            project_root: PathBuf::new(),
-            home_dir: PathBuf::new(),
-        }
+        Self::with_config(HookExecutionConfig::default())
     }
 
     /// Create an empty registry with custom execution configuration.
     pub fn with_config(config: HookExecutionConfig) -> Self {
         Self {
+            disabled: false,
+            project_trusted: Mutex::new(false),
             async_diagnostics: std::sync::Arc::new(
                 super::async_diagnostics::AsyncHookDiagnosticStore::new(),
             ),
@@ -218,6 +210,9 @@ impl HookRegistry {
         cwd: &Path,
         session_id: &str,
     ) -> AggregatedHookResult {
+        if self.disabled {
+            return AggregatedHookResult::new();
+        }
         // Recursion guard: if we are already inside an agent hook, skip
         // all hook execution to prevent infinite recursion.
         if executor::is_in_hook_agent() {

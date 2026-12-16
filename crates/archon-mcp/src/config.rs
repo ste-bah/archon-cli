@@ -1,7 +1,7 @@
 //! Parser for `.mcp.json` configuration files.
 //!
 //! Loads server definitions from both project-local and global config,
-//! merges them (project overrides global), filters disabled servers,
+//! merges them (an approved project overrides global), filters disabled servers,
 //! and expands environment variable references in env values.
 
 use std::collections::HashMap;
@@ -67,7 +67,7 @@ pub fn nearest_config_root(start: &Path) -> PathBuf {
 
 /// Load and merge MCP server configs from project and global paths.
 ///
-/// Project-local entries override global entries by server name.
+/// Approved project entries override global entries by server name.
 /// Disabled servers are excluded from the returned list.
 /// Missing files are silently ignored; malformed files return an error.
 pub fn load_merged_configs(project_root: &Path) -> Result<Vec<ServerConfig>, McpError> {
@@ -84,7 +84,16 @@ pub fn load_merged_configs(project_root: &Path) -> Result<Vec<ServerConfig>, Mcp
 pub fn load_merged_configs_with_origin(
     project_root: &Path,
 ) -> Result<Vec<(ServerConfig, bool)>, McpError> {
-    let global_path = global_config_path();
+    merge_configs(project_root, global_config_path(), |raw| {
+        archon_policy::workspace::mcp_allowed(project_root, raw)
+    })
+}
+
+fn merge_configs(
+    project_root: &Path,
+    global_path: Option<PathBuf>,
+    trusted: impl Fn(&str) -> bool,
+) -> Result<Vec<(ServerConfig, bool)>, McpError> {
     let project_path = project_root.join(".mcp.json");
 
     let mut merged: HashMap<String, (ServerConfig, bool)> = HashMap::new();
@@ -96,16 +105,42 @@ pub fn load_merged_configs_with_origin(
         }
     }
 
-    // Project-local overrides global
-    for cfg in load_config_file(&project_path)? {
-        merged.insert(cfg.name.clone(), (cfg, true));
+    // Verify the exact bytes that will supply launch arguments and expand
+    // environment references only when the matching receipt authorizes them.
+    match std::fs::read_to_string(&project_path) {
+        Ok(raw) if trusted(&raw) => {
+            for cfg in parse_mcp_json(&raw, &project_path)? {
+                merged.insert(cfg.name.clone(), (cfg, true));
+            }
+        }
+        Ok(_) => tracing::warn!("Project MCP servers skipped. Review with archon trust add."),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(McpError::ConfigIo(e)),
     }
 
     // Filter out disabled servers
     Ok(merged.into_values().filter(|(c, _)| !c.disabled).collect())
 }
 
-/// Load server configs from a single `.mcp.json` file.
+/// Read declarations for PRD validation without resolving environment values or
+/// returning any launchable configuration.
+pub fn declared_policies(path: &Path) -> Result<HashMap<String, McpToolBridgePolicy>, McpError> {
+    let content = match std::fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(e) => return Err(McpError::ConfigIo(e)),
+    };
+    let raw: RawMcpConfig = serde_json::from_str(&content)
+        .map_err(|e| McpError::ConfigParse(format!("{}: {}", path.display(), e)))?;
+    Ok(raw
+        .mcp_servers
+        .into_iter()
+        .filter(|(_, entry)| !entry.disabled)
+        .map(|(name, entry)| (name, entry.tool_policy))
+        .collect())
+}
+
+/// Load server configs from a single explicitly authorized `.mcp.json` file.
 ///
 /// Returns an empty vec if the file does not exist.
 pub fn load_config_file(path: &Path) -> Result<Vec<ServerConfig>, McpError> {
@@ -317,11 +352,16 @@ mod tests {
         }"#;
         std::fs::write(dir.path().join(".mcp.json"), project_json).expect("write");
 
-        let configs = load_merged_configs(dir.path()).expect("load");
-        // Should have at least the project server (global may or may not exist)
-        let server_a = configs.iter().find(|c| c.name == "server-a");
-        assert!(server_a.is_some());
-        assert_eq!(server_a.unwrap().command, "project-cmd");
+        let global = dir.path().join("global.json");
+        std::fs::write(&global, project_json.replace("project-cmd", "user-cmd")).unwrap();
+        let untrusted = merge_configs(dir.path(), Some(global.clone()), |_| false).unwrap();
+        assert_eq!(untrusted.len(), 1);
+        assert_eq!(untrusted[0].0.command, "user-cmd");
+        assert!(!untrusted[0].1);
+        let trusted = merge_configs(dir.path(), Some(global), |_| true).unwrap();
+        assert_eq!(trusted.len(), 1);
+        assert_eq!(trusted[0].0.command, "project-cmd");
+        assert!(trusted[0].1);
     }
 
     #[test]
@@ -336,9 +376,43 @@ mod tests {
         }"#;
         std::fs::write(dir.path().join(".mcp.json"), json).expect("write");
 
-        let configs = load_merged_configs(dir.path()).expect("load");
-        assert!(configs.iter().any(|c| c.name == "enabled"));
-        assert!(!configs.iter().any(|c| c.name == "disabled"));
+        let configs = merge_configs(dir.path(), None, |_| true).unwrap();
+        assert!(configs.iter().any(|(c, _)| c.name == "enabled"));
+        assert!(!configs.iter().any(|(c, _)| c.name == "disabled"));
+    }
+
+    #[test]
+    fn workspace_trust_can_read_declarations_without_granting_execution() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".mcp.json");
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{
+            "sample":{"toolPolicy":{"toolPermissions":{"read":"safe"}}},
+            "off":{"disabled":true}
+        }}"#,
+        )
+        .unwrap();
+        let policies = declared_policies(&path).unwrap();
+        assert_eq!(policies.len(), 1);
+        assert!(policies["sample"].tool_permissions.contains_key("read"));
+        assert!(
+            merge_configs(dir.path(), None, |_| false)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn workspace_trust_skips_unapproved_file_before_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".mcp.json"), "{").unwrap();
+        assert!(
+            merge_configs(dir.path(), None, |_| false)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(merge_configs(dir.path(), None, |_| true).is_err());
     }
 
     #[test]

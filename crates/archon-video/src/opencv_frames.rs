@@ -19,19 +19,20 @@ pub(crate) async fn extract_with_opencv(
     opts: &FrameExtractionOpts,
     prefix: &str,
 ) -> Result<Vec<ExtractedFrame>, VideoError> {
-    let output = archon_shell::spawn::tokio_command(python_bin())
-        .arg("-c")
-        .arg(OPENCV_EXTRACTOR)
-        .arg(video_path)
-        .arg(&opts.output_dir)
-        .arg(prefix)
-        .arg(opts.interval_secs.max(0.1).to_string())
-        .arg(opts.max_frames.to_string())
-        .output()
-        .await
-        .map_err(|e| VideoError::FrameExtractionFailed {
-            message: format!("start Python OpenCV frame fallback: {e}"),
-        })?;
+    let output = tokio::process::Command::from(archon_shell::spawn::isolated_python(
+        python_bin(),
+        OPENCV_EXTRACTOR,
+    ))
+    .arg(video_path)
+    .arg(&opts.output_dir)
+    .arg(prefix)
+    .arg(opts.interval_secs.max(0.1).to_string())
+    .arg(opts.max_frames.to_string())
+    .output()
+    .await
+    .map_err(|e| VideoError::FrameExtractionFailed {
+        message: format!("start Python OpenCV frame fallback: {e}"),
+    })?;
 
     if !output.status.success() {
         return Err(VideoError::FrameExtractionFailed {

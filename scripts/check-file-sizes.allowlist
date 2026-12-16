@@ -28,7 +28,6 @@ crates/archon-core/src/agent.rs
 crates/archon-core/src/agents/definition.rs
 crates/archon-core/src/agents/registry.rs
 crates/archon-core/src/config.rs
-crates/archon-core/src/hooks/registry.rs
 crates/archon-core/src/hooks/types.rs
 crates/archon-core/src/skills/agent_skills.rs
 crates/archon-core/src/skills/expanded.rs

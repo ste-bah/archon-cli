@@ -58,6 +58,15 @@ WSL2 builders: add `-j1` to avoid OOM during compilation.
 
 Full installation guide: [`docs/getting-started/installation.md`](docs/getting-started/installation.md).
 
+## Approve project folders
+
+At first interactive launch, choose permanent approval, session-only approval or
+restricted mode. To approve several projects for unattended work, review each
+one in a terminal with `archon trust add "/path/to/project"`. Use
+`archon trust list` to check them and `archon trust remove "/path/to/project"`
+to revoke one. [Folder approval and reapproval](docs/policy.md#folder-approval)
+explains which changes require another review.
+
 ## What archon-cli is
 
 | | claude-code (TS/Bun) | archon-cli (Rust) |

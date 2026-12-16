@@ -1,3 +1,4 @@
+use crate::runtime::hooks::fire_agent_profile_apply_hook;
 use anyhow::Result;
 use cozo::DbInstance;
 
@@ -13,6 +14,7 @@ use crate::cli_args::{
 pub(crate) async fn handle_agent_command(
     action: &AgentAction,
     config: &archon_core::config::ArchonConfig,
+    hooks_disabled: bool,
 ) -> Result<()> {
     if let AgentAction::Sync { update } = action {
         let cwd = std::env::current_dir()?;
@@ -35,11 +37,15 @@ pub(crate) async fn handle_agent_command(
 
     match action {
         AgentAction::Sync { .. } => unreachable!("sync returned before opening learning DB"),
-        AgentAction::Evolve { action } => handle_evolve_action(&db, action).await,
+        AgentAction::Evolve { action } => handle_evolve_action(&db, action, hooks_disabled).await,
     }
 }
 
-async fn handle_evolve_action(db: &DbInstance, action: &AgentEvolveAction) -> Result<()> {
+async fn handle_evolve_action(
+    db: &DbInstance,
+    action: &AgentEvolveAction,
+    hooks_disabled: bool,
+) -> Result<()> {
     match action {
         AgentEvolveAction::Active(AgentEvolveActiveArgs { agent, json }) => {
             cmd_show_active_profile(db, agent, *json)
@@ -47,7 +53,7 @@ async fn handle_evolve_action(db: &DbInstance, action: &AgentEvolveAction) -> Re
         AgentEvolveAction::Apply(AgentEvolveApplyArgs {
             proposal_id,
             activate,
-        }) => cmd_apply_proposal(db, proposal_id, *activate).await,
+        }) => cmd_apply_proposal(db, proposal_id, *activate, hooks_disabled).await,
         AgentEvolveAction::Approve(AgentEvolveApproveArgs { proposal_id }) => {
             cmd_update_proposal_status(db, proposal_id, "approved")
         }
@@ -112,7 +118,7 @@ async fn handle_evolve_action(db: &DbInstance, action: &AgentEvolveAction) -> Re
             agent,
             version_id,
             activate,
-        }) => cmd_rollback_profile(db, agent, version_id, *activate).await,
+        }) => cmd_rollback_profile(db, agent, version_id, *activate, hooks_disabled).await,
     }
 }
 
@@ -311,10 +317,15 @@ fn cmd_list_agent_evolution(
     Ok(())
 }
 
-async fn cmd_apply_proposal(db: &DbInstance, proposal_id: &str, activate: bool) -> Result<()> {
+async fn cmd_apply_proposal(
+    db: &DbInstance,
+    proposal_id: &str,
+    activate: bool,
+    hooks_disabled: bool,
+) -> Result<()> {
     fire_agent_profile_apply_hook(
+        hooks_disabled,
         archon_core::hooks::HookEvent::BeforeAgentProfileApply,
-        "BeforeAgentProfileApply",
         "before_agent_profile_apply",
         "apply",
         proposal_id,
@@ -324,8 +335,8 @@ async fn cmd_apply_proposal(db: &DbInstance, proposal_id: &str, activate: bool) 
     .await;
     let applied = crate::command::agent_evolve_apply::apply_proposal(db, proposal_id, activate)?;
     fire_agent_profile_apply_hook(
+        hooks_disabled,
         archon_core::hooks::HookEvent::AfterAgentProfileApply,
-        "AfterAgentProfileApply",
         "after_agent_profile_apply",
         "apply",
         proposal_id,
@@ -347,10 +358,11 @@ async fn cmd_rollback_profile(
     agent_type: &str,
     version_id: &str,
     activate: bool,
+    hooks_disabled: bool,
 ) -> Result<()> {
     fire_agent_profile_apply_hook(
+        hooks_disabled,
         archon_core::hooks::HookEvent::BeforeAgentProfileApply,
-        "BeforeAgentProfileApply",
         "before_agent_profile_apply",
         "rollback",
         version_id,
@@ -361,8 +373,8 @@ async fn cmd_rollback_profile(
     let applied =
         crate::command::agent_evolve_apply::rollback_profile(db, agent_type, version_id, activate)?;
     fire_agent_profile_apply_hook(
+        hooks_disabled,
         archon_core::hooks::HookEvent::AfterAgentProfileApply,
-        "AfterAgentProfileApply",
         "after_agent_profile_apply",
         "rollback",
         version_id,
@@ -377,34 +389,6 @@ async fn cmd_rollback_profile(
         yes_no(applied.active)
     );
     Ok(())
-}
-
-async fn fire_agent_profile_apply_hook(
-    event: archon_core::hooks::HookEvent,
-    hook_event: &str,
-    stage: &str,
-    action: &str,
-    source_id: &str,
-    activate: bool,
-    version_id: Option<&str>,
-) {
-    let working_dir = std::env::current_dir().unwrap_or_default();
-    let registry = crate::runtime::hooks::load_runtime_hook_registry(&working_dir);
-    crate::runtime::hooks::fire_runtime_hook(
-        &registry,
-        event,
-        &working_dir,
-        "agent-evolve",
-        serde_json::json!({
-            "hook_event": hook_event,
-            "stage": stage,
-            "profile_action": action,
-            "source_id": source_id,
-            "activate": activate,
-            "version_id": version_id,
-        }),
-    )
-    .await;
 }
 
 fn cmd_update_proposal_status(db: &DbInstance, proposal_id: &str, status: &str) -> Result<()> {

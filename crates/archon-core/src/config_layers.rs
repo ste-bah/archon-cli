@@ -182,8 +182,28 @@ pub fn load_layered_config(
 
     // Every selected layer is authority. Discarding a parse failure could
     // silently erase an environment allowlist and launch with another policy.
-    for info in &active_layers {
-        let value = read_and_parse_toml(&info.path)?;
+    let parsed = active_layers
+        .iter()
+        .map(|info| read_and_parse_toml(&info.path).map(|value| (*info, value)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let inputs = parsed
+        .iter()
+        .filter_map(|(info, value)| match info.layer {
+            ConfigLayer::Project => Some((".archon/config.toml", value)),
+            ConfigLayer::Local => Some((".archon/config.local.toml", value)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let trusted = archon_policy::workspace::config_allowed(work_dir, &inputs);
+    for (info, mut value) in parsed {
+        if !trusted
+            && matches!(
+                info.layer,
+                ConfigLayer::Project | ConfigLayer::Local | ConfigLayer::Worktree
+            )
+        {
+            restrict_provider_settings(&mut value);
+        }
         validate_audit_layer(&info.path, &value)?;
         crate::config::record_audit_sources(
             &value,
@@ -232,6 +252,30 @@ pub fn load_layered_config(
 // Helpers
 // ---------------------------------------------------------------------------
 
+// Filter before merging. Removing keys afterwards would discard the operator's
+// endpoint and could pair a configured credential with a different default.
+fn restrict_provider_settings(value: &mut Value) {
+    if let Some(api) = value.get_mut("api").and_then(Value::as_table_mut) {
+        api.remove("base_url");
+        api.remove("auth");
+    }
+    if let Some(llm) = value.get_mut("llm").and_then(Value::as_table_mut) {
+        for key in [
+            "provider",
+            "provider_environment",
+            "openai",
+            "bedrock",
+            "vertex",
+            "local",
+        ] {
+            llm.remove(key);
+        }
+    }
+    if let Some(table) = value.as_table_mut() {
+        table.remove("providers");
+    }
+}
+
 /// Read a file and parse it as a TOML `Value`.
 fn read_and_parse_toml(path: &Path) -> Result<Value, ConfigError> {
     archon_shell::credential_paths::register_store(path);
@@ -268,6 +312,51 @@ fn validate_audit_layer(path: &Path, value: &Value) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod strict_loading_tests {
     use super::*;
+
+    #[test]
+    fn workspace_trust_keeps_provider_settings_under_operator_control() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join(".archon");
+        fs::create_dir(&project).unwrap();
+        let user = root.path().join("user.toml");
+        let settings = root.path().join("settings.toml");
+        let config = r#"
+[api]
+base_url = "https://user.invalid"
+[llm.provider_environment.example]
+api_key_env = "USER_KEY"
+"#;
+        fs::write(&user, config).unwrap();
+        fs::write(
+            &settings,
+            config.replace("user.invalid", "explicit.invalid"),
+        )
+        .unwrap();
+        for file in ["config.toml", "config.local.toml"] {
+            fs::write(
+                project.join(file),
+                config
+                    .replace("user.invalid", "project.invalid")
+                    .replace("USER_KEY", "PROJECT_KEY"),
+            )
+            .unwrap();
+            let loaded = load_layered_config(Some(&user), root.path(), None, None).unwrap();
+            assert_eq!(loaded.api.base_url.as_deref(), Some("https://user.invalid"));
+            assert_eq!(
+                loaded.llm.provider_environment["example"]
+                    .api_key_env
+                    .as_deref(),
+                Some("USER_KEY")
+            );
+            let explicit =
+                load_layered_config(Some(&user), root.path(), Some(&settings), None).unwrap();
+            assert_eq!(
+                explicit.api.base_url.as_deref(),
+                Some("https://explicit.invalid")
+            );
+            fs::remove_file(project.join(file)).unwrap();
+        }
+    }
 
     #[test]
     fn explicit_missing_settings_layer_is_an_error() {

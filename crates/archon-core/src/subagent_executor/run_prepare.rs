@@ -289,7 +289,9 @@ impl AgentSubagentExecutor {
         };
         match crate::agents::loader::parse_agent_hooks(hooks_json) {
             Ok(hook_pairs) => {
-                if let Some(ref registry) = self.hook_registry {
+                if let Some(ref registry) = self.hook_registry
+                    && registry.allows_agent_hooks(def)
+                {
                     for (event, config) in hook_pairs {
                         registry.register_session_hook(&self.session_id, event, config);
                     }

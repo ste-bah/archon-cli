@@ -6,9 +6,12 @@ publish = false
 
 [dependencies]
 dirs.workspace = true
+fs2.workspace = true
 serde = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
 toml.workspace = true
 
-[dev-dependencies]
+toml_edit = "0.22"
+sha2.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true

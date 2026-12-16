@@ -55,7 +55,10 @@ pub(crate) async fn build_session_agent(
     register_agent_listing(&mut registry, &agent_registry_early);
     let agent_def = resolve_agent_definition(config, resolved_flags, &agent_registry_early).await?;
 
-    let hook_registry_arc = crate::runtime::hooks::load_runtime_hook_registry(&working_dir);
+    let hook_registry_arc = crate::runtime::hooks::load_runtime_hook_registry(
+        &working_dir,
+        crate::runtime::hooks::hooks_disabled(resolved_flags.bare_mode, env_vars),
+    );
     crate::runtime::hooks::register_agent_session_hooks(
         &hook_registry_arc,
         session_id,

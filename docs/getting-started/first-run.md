@@ -2,6 +2,13 @@
 
 What to expect when you launch `archon` for the first time.
 
+## Choose whether to trust the project
+
+At the first interactive prompt, press Enter for restricted mode. After you
+review the folder, choose `s` to approve this session or `p` to remember the
+folder. Run `archon trust list` to see saved approvals. See
+[folder approval](../policy.md#folder-approval) for multiple folders and reapproval.
+
 ## What happens on first launch
 
 1. archon-cli generates a config file at `~/.config/archon/config.toml` with commented defaults.

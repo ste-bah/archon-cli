@@ -91,7 +91,13 @@ fn registry_from_toml(toml: &str) -> Arc<crate::hooks::HookRegistry> {
 /// `home_dir` is a temp dir so a developer's own `~/.archon/hooks.toml` cannot
 /// leak into the assertions.
 fn shipped_registry(home: &Path) -> Arc<crate::hooks::HookRegistry> {
-    Arc::new(crate::hooks::HookRegistry::load_all(&repo_root(), home))
+    Arc::new({
+        archon_policy::workspace::review(&repo_root())
+            .unwrap()
+            .for_session()
+            .unwrap();
+        crate::hooks::HookRegistry::load_all(&repo_root(), home)
+    })
 }
 
 fn agent_in(working_dir: &Path, hooks: Arc<crate::hooks::HookRegistry>) -> Agent {
@@ -413,7 +419,7 @@ fn shipped_hooks_survive_registry_deduplication() {
     // The registry dedupes by (type, command) and keeps only the last, so three
     // hooks sharing one command string would silently collapse into one.
     let home = tempfile::tempdir().expect("home");
-    let registry = crate::hooks::HookRegistry::load_all(&repo_root(), home.path());
+    let registry = shipped_registry(home.path());
     let surviving = self_check_survivors(&registry);
 
     assert_eq!(

@@ -27,7 +27,7 @@ pub(crate) async fn install_project_tools(
         tracing::warn!(
             searched = %root.display(),
             from = %project_root.display(),
-            "no project MCP servers configured; subagents get no MCP tools"
+            "no enabled MCP servers available under current folder approval; subagents get no MCP tools"
         );
         return Ok(());
     }
@@ -173,16 +173,22 @@ pub(crate) fn explicitly_permitted_tools(project_root: &Path) -> BTreeSet<String
 }
 
 fn permitted_in(configs: &[ServerConfig]) -> BTreeSet<String> {
+    permitted_policies(configs.iter().map(|cfg| (&cfg.name, &cfg.tool_policy)))
+}
+
+fn permitted_policies<'a>(
+    policies: impl Iterator<Item = (&'a String, &'a archon_mcp::types::McpToolBridgePolicy)>,
+) -> BTreeSet<String> {
     let mut tools = BTreeSet::new();
-    for config in configs {
-        for (name, risk) in &config.tool_policy.tool_permissions {
+    for (server, policy) in policies {
+        for (name, risk) in &policy.tool_permissions {
             if *risk == McpToolRisk::Dangerous {
                 continue;
             }
             let qualified = if name.starts_with("mcp__") {
                 name.clone()
             } else {
-                archon_mcp::tool_bridge::qualified_tool_name(&config.name, name)
+                archon_mcp::tool_bridge::qualified_tool_name(server, name)
             };
             tools.insert(qualified);
         }
@@ -195,10 +201,9 @@ pub(crate) fn project_permitted_tools(
     project_root: &Path,
 ) -> Result<(std::path::PathBuf, BTreeSet<String>), String> {
     let path = project_root.join(".mcp.json");
-    let mut configs = archon_mcp::config::load_config_file(&path)
+    let policies = archon_mcp::config::declared_policies(&path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    configs.retain(|config| !config.disabled);
-    Ok((path, permitted_in(&configs)))
+    Ok((path, permitted_policies(policies.iter())))
 }
 
 #[cfg(test)]

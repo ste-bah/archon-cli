@@ -106,10 +106,7 @@ pub(super) fn fetch_native(
 }
 
 fn fetch_chart_response(url: &str) -> Result<(u16, Vec<u8>)> {
-    let response = archon_shell::spawn::command("python3")
-        .arg("-c")
-        .arg(
-            r#"import sys, urllib.request
+    const FETCH_CHART: &str = r#"import sys, urllib.request
 url = sys.argv[1]
 request = urllib.request.Request(url, headers={'User-Agent': 'archon-cli yfinance fallback diagnostic ingest'})
 try:
@@ -119,8 +116,8 @@ try:
 except urllib.error.HTTPError as error:
     sys.stderr.write(str(error.code))
     sys.stdout.buffer.write(error.read())
-"#,
-        )
+"#;
+    let response = archon_shell::spawn::isolated_python("python3", FETCH_CHART)
         .arg(url)
         .output()
         .context("failed to execute python3 yfinance HTTP helper")?;

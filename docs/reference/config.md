@@ -10,6 +10,11 @@ archon-cli reads layered TOML config from (lowest to highest precedence — late
 6. Environment variables (see [env-vars](env-vars.md))
 7. CLI flags (see [cli-flags](cli-flags.md))
 
+**Folder approval is an exception to layer precedence.** Only your user policy
+at `~/.archon/policy.toml` can persist approvals. Project and local configuration
+cannot grant trust. Until approved, their API and provider connection overrides
+are ignored. See [folder approval](../policy.md#folder-approval).
+
 On first run archon generates a commented config file at `~/.config/archon/config.toml` with all defaults. The repo also ships:
 - `config.toml` at archon-cli repo root — example/template (copy to one of the layers above to activate)
 - `.archon/config.toml` — project config that ships with the repo

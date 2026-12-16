@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+archon-policy = { path = "../archon-policy" }
 # Internal dependencies
 archon-llm = { path = "../archon-llm" }
 archon-tools = { path = "../archon-tools" }

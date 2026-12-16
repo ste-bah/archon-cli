@@ -12,10 +12,9 @@ pub(crate) struct ToolCommandOutput {
 pub(crate) fn render_tools_status(target: Option<&PathBuf>) -> Result<String> {
     let root = project_root(target)?;
     let tv_dir = tradingview_dir(&root);
-    let venv_dir = openbb_venv_dir(&root);
     let mcp_config = root.join(".mcp.json");
     let openbb_api = openbb_bin(&root, "openbb-api");
-    let openbb_health = openbb_health(&venv_dir);
+    let openbb_health = openbb_health(&root);
 
     let mut lines = vec![
         "Trading Lab external tools".to_string(),
@@ -334,41 +333,5 @@ mod tests {
             assert!(command.contains("setup-trading-tools.sh"));
             assert!(command.contains("--target project"));
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn openbb_health_distinguishes_missing_and_broken_interpreters() {
-        let temp = tempfile::tempdir().unwrap();
-        let venv = temp.path().join("venv space");
-        let bin = venv.join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let python = bin.join("python");
-        std::fs::write(&python, "#!/bin/sh\nexit 17\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(openbb_health(&venv).starts_with("broken"));
-        std::fs::remove_file(&python).unwrap();
-        assert!(openbb_health(&venv).starts_with("missing"));
-        std::os::unix::fs::symlink(bin.join("removed-python"), &python).unwrap();
-        assert!(openbb_health(&venv).starts_with("broken"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn openbb_health_accepts_a_working_interpreter_import() {
-        let temp = tempfile::tempdir().unwrap();
-        let venv = temp.path().join("venv with spaces");
-        let bin = venv.join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let python = bin.join("python");
-        std::fs::write(
-            &python,
-            "#!/bin/sh\n[ \"$1\" = -c ] && [ \"$2\" = 'import openbb' ]\n",
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(openbb_health(&venv).starts_with("healthy"));
     }
 }

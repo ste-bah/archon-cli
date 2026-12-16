@@ -6,6 +6,7 @@ pub mod errors;
 pub mod loader;
 pub mod models;
 mod video;
+pub mod workspace;
 
 use std::path::Path;
 

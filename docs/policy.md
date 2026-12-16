@@ -7,9 +7,86 @@ updates.
 There is currently no `archon policy` CLI namespace. Policy is loaded by the
 feature gates that need it.
 
+## Folder approval
+
+Archon stores permanent approvals in **your** `~/.archon/policy.toml`. Each
+approval belongs to one exact, resolved directory. Parent folders, subfolders,
+sibling projects and separate worktrees need their own approval. A project
+cannot grant trust through its own config or policy, even if you have already
+approved that project.
+
+### Approve two folders
+
+Inspect the project files and the programs they name first. In a terminal run
+each command separately, substituting your own paths. Use the same operating
+system account that will run Archon.
+
+```sh
+archon trust add "/path/to/project one"
+archon trust add "/path/to/project two"
+archon trust list
+```
+
+Type `yes` after reviewing each summary. From the project root, `archon trust add`
+with no path reviews the current folder. On Windows use a path such as
+`archon trust add "C:\Projects\Example"`. A WSL installation reads its Linux
+user policy independently.
+
+When you start `archon` interactively in an unknown or changed folder, choose
+**p** to save approval, **s** for this process only, or **r** to restrict the
+project for this session. Pressing Enter selects restricted mode. Session-only
+approval leaves any earlier permanent approval unchanged. Starting a new
+process requires a new check.
+
+### Review changes
+
+`archon trust list` reports each saved folder as approved, review required or
+unavailable. Run `archon trust add "/path/to/project one"` again to review and
+replace its saved approval. The summary identifies added, removed and changed
+settings by file and field. Values stay hidden. Inspect the files locally
+before accepting. If settings change during review, repeat the review.
+
+| Change | Needs another review |
+|---|---|
+| Source, tests, PRDs, ordinary documentation, API token budget or image model temperature | No |
+| Project hook commands, event definitions, local overrides or agent hooks | Yes |
+| MCP server command, arguments, environment, URL, headers or tool policy | Yes |
+| API destinations, authentication, provider configuration or credential references | Yes |
+| Document model destination, provider, key reference or Marker interpreter, sidecar or URL | Yes |
+| Project OpenBB interpreter installation, replacement or path change | Yes |
+
+An approval records SHA-256 fingerprints under
+`[policy.workspace.trusted_folders]`, keyed by canonical path. Manage these
+records with the commands above. They store no raw command arguments or key
+values. Review covers settings and the OpenBB interpreter. It does not freeze
+every script, dependency or file an approved command might use. An approved
+program runs with your account's privileges. Review the code as well.
+
+### Unattended work and revocation
+
+Print mode, workflows and other subcommands never answer the interactive trust
+prompt. Without approval, Archon keeps ordinary project settings and user
+defaults. It can read tool declarations while planning. It skips unapproved
+project hooks, MCP startup and OpenBB probes, and ignores unapproved provider
+and document execution settings. Changes block the affected group until review.
+Unchanged groups can continue. A workflow that needs a blocked tool may fail
+until you approve it. For a trading `--target`, approve the resolved project root.
+
+```sh
+archon trust remove "/path/to/project one"
+archon trust list
+```
+
+Revocation leaves other projects alone. Restart running sessions to stop using
+programs or settings loaded earlier. `--bare` and `ARCHON_DISABLE_HOOKS=1`
+disable session hooks even for approved projects. `--bare` also skips automatic
+MCP startup. Neither option grants trust.
+
 ## Locations
 
-Policy is loaded in this order, with later files overriding earlier files:
+For ordinary policy settings, later files take precedence. The user-only
+approval records above are read separately. Project execution and provider
+settings must match an approval before they can override earlier settings.
 
 1. `/etc/archon/policy.toml`
 2. `~/.archon/policy.toml`
