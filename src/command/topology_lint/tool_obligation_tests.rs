@@ -116,6 +116,17 @@ fn mcp_obligation_repaired_task_reaches_actual_stage_allowlist() {
         depends_on: vec![],
         input: serde_json::json!({"project_artifact_root":dir.path(), "item":item}),
     };
+    // Planning can see the obligation, but granting a tool requires approval.
+    let restricted = crate::command::workflow_live::workflow_live_runner::allowed_tools(&request);
+    assert!(
+        !restricted
+            .iter()
+            .any(|name| name == "mcp__sample__fetch_records")
+    );
+    archon_policy::workspace::review(dir.path())
+        .unwrap()
+        .for_session()
+        .unwrap();
     let tools = crate::command::workflow_live::workflow_live_runner::allowed_tools(&request);
     assert!(
         tools.contains(&"mcp__sample__fetch_records".into()),
