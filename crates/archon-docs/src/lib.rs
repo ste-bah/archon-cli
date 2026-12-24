@@ -60,6 +60,8 @@ pub mod embed;
 mod embed_config;
 mod embed_fastembed;
 mod embed_openai;
+#[cfg(test)]
+mod embed_openai_tests;
 pub mod index_jobs;
 pub mod index_queue;
 #[cfg(test)]
