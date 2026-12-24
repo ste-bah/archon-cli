@@ -63,6 +63,10 @@ impl LocalEmbeddingProvider for LimitedProvider {
     fn backend_name(&self) -> &'static str {
         self.inner.backend_name()
     }
+
+    fn embedding_space_id(&self) -> String {
+        self.inner.embedding_space_id()
+    }
 }
 
 pub(super) fn consume_embedded_batches(
