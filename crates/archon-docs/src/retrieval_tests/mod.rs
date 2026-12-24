@@ -5,6 +5,7 @@ use crate::errors::DocsError;
 use crate::models::ChunkArtifact;
 use crate::store;
 
+mod embedding_space;
 mod exact;
 mod hybrid;
 mod indexing;
