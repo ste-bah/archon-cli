@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use reqwest::blocking::Client;
@@ -16,6 +18,9 @@ pub struct OpenAiCompatEmbeddingProvider {
     api_key: String,
     endpoint: String,
     model: String,
+    /// Length of the first vector the server returned.
+    dimension: OnceLock<usize>,
+    dimension_probed: AtomicBool,
 }
 
 impl OpenAiCompatEmbeddingProvider {
@@ -37,12 +42,18 @@ impl OpenAiCompatEmbeddingProvider {
             api_key,
             endpoint,
             model: model.unwrap_or_else(|| DEFAULT_MODEL.into()),
+            dimension: OnceLock::new(),
+            dimension_probed: AtomicBool::new(false),
         })
     }
 
     /// Embed one batch, hopping off the async runtime if there is one.
     fn request_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, DocsError> {
-        off_runtime(|| self.request_batch_inner(texts))
+        let vectors = off_runtime(|| self.request_batch_inner(texts))?;
+        if let Some(first) = vectors.first().filter(|vector| !vector.is_empty()) {
+            self.dimension.get_or_init(|| first.len());
+        }
+        Ok(vectors)
     }
 
     fn request_batch_inner(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, DocsError> {
@@ -111,12 +122,27 @@ impl LocalEmbeddingProvider for OpenAiCompatEmbeddingProvider {
         })
     }
 
+    /// The length of the vectors the server returns. A model name does not
+    /// tell it: a server can serve any model under any name. Asked before
+    /// any vector has come back, the provider embeds one probe text once;
+    /// only if that fails does it fall back to OpenAI's model names.
     fn dimension(&self) -> usize {
-        if self.model.contains("3-large") {
-            3072
-        } else {
-            1536
+        if let Some(dimension) = self.dimension.get() {
+            return *dimension;
         }
+        if !self.dimension_probed.swap(true, Ordering::Relaxed)
+            && let Err(error) = self.request_batch(&["dimension probe".to_string()])
+        {
+            tracing::warn!(
+                %error,
+                model = %self.model,
+                "embedding dimension probe failed; guessing it from the model name"
+            );
+        }
+        self.dimension
+            .get()
+            .copied()
+            .unwrap_or_else(|| dimension_from_model_name(&self.model))
     }
 
     fn backend_name(&self) -> &'static str {
@@ -129,6 +155,14 @@ impl LocalEmbeddingProvider for OpenAiCompatEmbeddingProvider {
 
     fn max_embedding_workers(&self) -> usize {
         32
+    }
+}
+
+fn dimension_from_model_name(model: &str) -> usize {
+    if model.contains("3-large") {
+        3072
+    } else {
+        1536
     }
 }
 
