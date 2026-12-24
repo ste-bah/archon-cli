@@ -78,7 +78,8 @@ pub(crate) fn handle_vector_compact(
 }
 
 fn current_provider_name() -> Option<String> {
-    archon_docs::embed::get_provider().map(|provider| provider.backend_name().to_string())
+    archon_docs::embed::get_provider()
+        .map(|provider| archon_docs::embed::vector_store_key(provider.as_ref()))
 }
 
 fn current_provider_dimension() -> Option<usize> {
