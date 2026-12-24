@@ -140,7 +140,10 @@ pub(crate) fn build_persisted_snapshot(
         return Ok(result);
     }
     crate::vector_store::DocVectorStore::acquire_default()
-        .and_then(|store| store.build_hnsw(provider.backend_name(), provider.dimension(), None))
+        .and_then(|store| {
+            let key = crate::embed::vector_store_key(provider);
+            store.build_hnsw(&key, provider.dimension(), None)
+        })
         .map_err(|error| DocsError::Retrieval {
             message: format!("build persisted HNSW snapshot after indexing: {error}"),
         })?;
@@ -180,10 +183,11 @@ pub fn index_chunk(db: &DbInstance, chunk: &ChunkArtifact) -> Result<(), DocsErr
             });
         }
     };
+    let store_key = crate::embed::vector_store_key(provider.as_ref());
     let write = [crate::vector_store::VectorWrite {
         chunk_id: &chunk.chunk_id,
         content_hash: &chunk.content_hash,
-        provider: provider.backend_name(),
+        provider: &store_key,
         embedding: &embedding,
     }];
     if let Err(error) = vector_store.put_vectors(&write) {
