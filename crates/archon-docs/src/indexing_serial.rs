@@ -130,7 +130,7 @@ fn embed_serial_batch(
     let uncached = uncached_batch(
         context.db,
         batch,
-        context.provider.backend_name(),
+        &crate::embed::vector_store_key(context.provider),
         context.result,
     );
     if uncached.is_empty() {
@@ -172,7 +172,7 @@ fn store_serial_vectors(
         context.db,
         chunks,
         vectors,
-        context.provider.backend_name(),
+        &crate::embed::vector_store_key(context.provider),
         context.result,
         context.progress,
         context.writer_batch_size,
