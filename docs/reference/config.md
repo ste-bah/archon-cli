@@ -1487,7 +1487,7 @@ Top-level key (not a section). Selects the active output style, which appends
 binding stylistic constraints to the session prompt.
 
 ```toml
-output_style = "dalton-philosophical"
+output_style = "sample-scholarly"
 ```
 
 | Field | Default | What / Why |
