@@ -11,6 +11,7 @@ Lint and validation scripts invoked by `.github/workflows/*.yml` (wired in TASK-
 | `check-complexity.sh` | Fail on any function with clippy cognitive_complexity >= 60 in `crates/archon-tui` | TECH-TUI-OBSERVABILITY line 1128, AC-OBSERVABILITY-02, NFR-TUI-QUAL-002 |
 | `check-coverage.sh` | Fail if `cargo llvm-cov --package archon-tui` line coverage < `$COVERAGE_THRESHOLD` (default 80) | TECH-TUI-OBSERVABILITY line 1134, AC-OBSERVABILITY-04, NFR-TUI-QUAL-003 |
 | `check-coverage-observability.sh` | Fail if `cargo llvm-cov --package archon-observability` line coverage < `$COVERAGE_THRESHOLD` (default 80) | TASK-AGS-OBS-913 |
+| `check_case_collisions.sh` | Fail if two tracked paths differ only by case (`git ls-files \| sort -f \| uniq -di`); a case-insensitive filesystem (APFS) cannot check both out | — |
 
 ## Prerequisites
 

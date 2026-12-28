@@ -38,6 +38,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Two tracked paths differing only by case (README.md beside
+      # readme.md) break every case-insensitive checkout and put two files
+      # in the tree on Linux. The check reads the index, so it needs nothing
+      # installed and runs before the Rust steps.
+      - name: Check for case-colliding tracked paths
+        run: bash scripts/ci/check_case_collisions.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
