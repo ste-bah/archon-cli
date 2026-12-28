@@ -3,6 +3,7 @@ use cozo::DbInstance;
 
 pub(crate) fn print_file_result(
     db: &DbInstance,
+    source: &str,
     result: &archon_docs::ingest::IngestFileResult,
     vlm_report: &archon_docs::vlm::factory::VlmProviderInitReport,
 ) -> Result<()> {
@@ -21,8 +22,8 @@ pub(crate) fn print_file_result(
         );
     }
     print_file_pdf_metrics(result);
-    if result.pipeline_failed {
-        println!("Warning: processing failed; document status is Failed");
+    if let Some(why) = result.failure_line(source) {
+        println!("Failed: {why}");
     }
     print_vlm_init_status(vlm_report);
     for warning in &result.warnings {

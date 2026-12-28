@@ -1029,6 +1029,42 @@ jobs:
       - name: Run Issue 115 live smoke
         run: python3 tests/python/live_issue_115_smoke.py
 
+  # The checks of a finished ingest (scripts/ingestion), the tests of the native
+  # PDF sidecar, and the sidecar's selftest. From Python 3.12 on, unittest exits 5
+  # when it collects no test, so an empty or renamed folder fails the job. The
+  # sidecar's tests skip where a tool is missing; the third step fails instead.
+  ingestion-python-tests:
+    name: ingestion checks and PDF sidecar (python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # This job installs poppler and the sidecar's packages, so it declares them: a
+    # PDF test that finds one missing here fails instead of skipping.
+    env:
+      ARCHON_TEST_REQUIRE_PDF_TOOLS: "1"
+      ARCHON_TEST_REQUIRE_PDF_PACKAGES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install poppler
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+      - name: Install the sidecar's Python packages
+        run: python3 -m pip install -r scripts/pdf-native-requirements.txt
+      - name: Check that pdftotext and the packages are there
+        run: |
+          pdftotext -v
+          python3 -c 'import pymupdf, pymupdf.layout, pymupdf4llm, onnxruntime'
+      - name: Test the ingestion checks
+        run: python3 -m unittest discover -v -s scripts/ingestion/tests
+      - name: Test the PDF sidecar
+        run: python3 -m unittest discover -v -s scripts/tests -p 'test_pdf_native_*.py'
+      - name: Run the PDF sidecar's selftest
+        run: python3 scripts/archon_pdf_native_sidecar.py --selftest --output /dev/null
+
   # #325: the workflow script suites are plain node files (no npm project), so
   # nothing ran them and their pass was local only. Suites are discovered by
   # name, so a new `*_test.cjs` / `*.test.cjs` is picked up without editing

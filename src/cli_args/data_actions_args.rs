@@ -14,15 +14,26 @@ pub struct DocsIngestArgs {
     /// interactive) or a number 1..=16. Unset -> the policy value (default 1 = serial).
     #[arg(long)]
     pub jobs: Option<String>,
+    /// Store the chunks only: no index, no completion audit, no vector-compact and no paragraph,
+    /// block-size or element layers (they need the index); run `docs index` later
+    #[arg(long)]
+    pub defer_index: bool,
+    /// Index, audit and compact, but build no paragraph, block-size or element layers
+    #[arg(long)]
+    pub defer_layers: bool,
 }
 
 #[derive(Args, Debug, Clone)]
 pub struct DocsReprocessArgs {
     /// Document ID, source path, or source path prefix
     pub target: String,
-    /// Do not run semantic indexing after reprocess; run `docs index` later
+    /// Do not run semantic indexing after reprocess, nor the layers that need it; run
+    /// `docs index` later
     #[arg(long)]
     pub defer_index: bool,
+    /// Index, audit and compact, but build no paragraph, block-size or element layers
+    #[arg(long)]
+    pub defer_layers: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -59,6 +70,10 @@ pub struct DocsSearchArgs {
     /// Retrieval mode: exact, semantic, or hybrid
     #[arg(long, default_value = "hybrid")]
     pub mode: String,
+    /// Restrict results to a single document ID (applied to the 50 best hits of the whole
+    /// corpus, so a document that ranks low can show fewer results, or none)
+    #[arg(long)]
+    pub doc: Option<String>,
     /// Show debug output (embedding details, distances, provenance)
     #[arg(long)]
     pub debug: bool,

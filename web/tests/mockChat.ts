@@ -25,6 +25,7 @@ export function chatSubmitResponse(request: ChatRequest) {
     dataBase64: null,
     storedPath: `~/.archon/web/uploads/webmsg_test/${attachment.fileName ?? "upload"}`,
     documentId: `doc_mock_${index}`,
+    failure: null,
   })) ?? [];
   return {
     messageId: "webmsg_test",

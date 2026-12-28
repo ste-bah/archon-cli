@@ -666,6 +666,8 @@ dependencies = [
  "archon-context",
  "archon-cozo",
  "archon-docs",
+ "archon-policy",
+ "archon-test-support",
  "archon-write-plan",
  "chrono",
  "cozo-ce",
@@ -675,10 +677,13 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "serial_test",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.18",
+ "tokio",
  "tracing",
+ "unicode-properties",
 ]
 
 [[package]]

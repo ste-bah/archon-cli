@@ -57,6 +57,9 @@ hardcoded paths.
 | `archon-init-test.sh` | behavioural test of `scripts/archon-init.sh` | `ci.yml`, `ci-gate.sh` |
 | `ci-preserve-invariants-wired.sh` | asserts `ci.yml` invokes the gate | `ci.yml`, `ci-gate.sh` |
 | `r0-entry-gate-wired.sh` | asserts `ci.yml` + `ci-gate.sh` invoke the R0 gate | `ci.yml` |
+| `test_pdf_native_characters.py`, `test_pdf_native_sizes_figures.py` | behavioural tests of the native PDF sidecar (need poppler and the packages of `scripts/pdf-native-requirements.txt`) | `ci.yml` (`ingestion-python-tests`) |
+| `test_pdf_native_place.py` | the installers put the PDF engine's Python environment in the user's archon folder and run nothing of the current folder | `ci.yml` (`ingestion-python-tests`) |
+| `test_pdf_native_packages.py` | the sidecar's Python packages are pinned in one file, and the installers and CI install from it | `ci.yml` (`ingestion-python-tests`) |
 | `archon-core-machete-clean.sh` | unused-dependency check for `archon-core` | manual (needs `cargo-machete`) |
 
 Every one of these is invoked by something. **If you add a script here and

@@ -6,9 +6,26 @@
 pub mod claim_extractor;
 pub mod contradiction_scanner;
 pub mod corpus;
+pub mod elements;
+pub mod elements_build;
+pub mod elements_captions;
 pub mod entity_extractor;
 pub mod errors;
 pub mod hybrid_retriever;
+pub mod paragraphs;
+pub mod paragraphs_front;
+pub mod paragraphs_reflist;
+pub mod paragraphs_reftail;
+pub mod paragraphs_sections;
+pub mod paragraphs_sections_captions;
+pub mod paragraphs_sections_headings;
+pub mod paragraphs_sections_table_notes;
+pub mod paragraphs_sections_titles;
+pub mod paragraphs_store;
+/// The default ingest pipeline: ingest, index with the completion audit, vector-compact, then the
+/// paragraph, block-size and element layers. Every caller that adds a source goes through
+/// [`pipeline::ingest_path`].
+pub mod pipeline;
 /// R7 unified recall: one query shape over memory, docs, the knowledge graph
 /// and the code index, with each store keeping its own database. Scores are
 /// explicitly uncalibrated — see [`recall::normalize`].

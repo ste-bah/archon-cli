@@ -82,6 +82,8 @@ pub(crate) mod docs_status;
 pub(crate) mod docs_vector;
 pub(crate) mod doctor;
 pub(crate) mod effort;
+#[cfg(test)]
+mod entry_point_parity_tests;
 pub(crate) mod errors;
 pub(crate) mod evidence_index;
 pub(crate) mod evidence_view;

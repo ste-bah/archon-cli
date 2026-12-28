@@ -6,7 +6,6 @@ use anyhow::Result;
 use cozo::DbInstance;
 
 use archon_docs::answer;
-use archon_docs::ingest;
 use archon_docs::inspect;
 use archon_docs::retrieval;
 use archon_docs::retrieval_image;
@@ -15,6 +14,9 @@ use archon_docs::vlm::factory::{self as vlm_factory, VlmProviderInitStatus};
 
 mod dispatch;
 mod doctor;
+mod ingest_output;
+pub(crate) mod kb_ingest;
+pub(crate) mod pipeline_output;
 pub use dispatch::handle_docs_command;
 
 fn docs_db_path() -> PathBuf {
@@ -431,13 +433,23 @@ fn resolve_jobs(jobs: &str, yes: bool) -> Result<u32> {
     Ok(n.clamp(1, 16))
 }
 
-async fn handle_ingest(path_str: &str, yes: bool, jobs: Option<&str>) -> Result<()> {
-    let result = handle_ingest_inner(path_str, yes, jobs).await;
+async fn handle_ingest(
+    path_str: &str,
+    yes: bool,
+    jobs: Option<&str>,
+    options: archon_knowledge::pipeline::PipelineOptions,
+) -> Result<()> {
+    let result = handle_ingest_inner(path_str, yes, jobs, options).await;
     archon_docs::vlm::clear_provider_blocking_safe().await;
     result
 }
 
-async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> Result<()> {
+async fn handle_ingest_inner(
+    path_str: &str,
+    yes: bool,
+    jobs: Option<&str>,
+    options: archon_knowledge::pipeline::PipelineOptions,
+) -> Result<()> {
     // Validate the path FIRST — before the (possibly interactive) `--jobs auto` probe/prompt —
     // so a typo'd path errors immediately instead of after the user answers a worker-count prompt.
     let path = PathBuf::from(path_str);
@@ -445,12 +457,11 @@ async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> R
         anyhow::bail!("Path does not exist: {}", path_str);
     }
 
+    // Before the store is opened: a policy that does not load may name another PDF engine than the
+    // default one, so the run stops here instead of storing the default engine's text.
+    let mut policy = crate::command::docs_reprocess::load_policy()?;
     let db = open_db()?;
-    let _ = crate::command::docs_embedding::init_embedding(&db);
-    let mut policy = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| archon_policy::load_effective_policy(&cwd).ok())
-        .unwrap_or_default();
+    pipeline_output::prepare_index(&db, options);
     // `--jobs` overrides the policy's image-enrichment worker count at runtime, resolved
     // BEFORE any ingest work so the probe/prompt happens once up front. When the flag is
     // absent the policy value stands untouched — the zero-regression default (a policy.toml
@@ -485,64 +496,8 @@ async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> R
 
     let vlm_report = vlm_factory::configure_registered_provider_blocking_safe(&policy).await;
 
-    if path.is_dir() {
-        let result = ingest::ingest_directory_with_policy(&db, &path, &policy).await?;
-        println!("Ingested: {} sources", result.sources_registered);
-        if result.sources_skipped_duplicate > 0 {
-            println!("Skipped: {} duplicates", result.sources_skipped_duplicate);
-        }
-        if result.images_skipped > 0 {
-            println!("Skipped OCR: {} image file(s)", result.images_skipped);
-        }
-        if result.image_ocr_completed > 0 {
-            println!("Image OCR: {} image file(s)", result.image_ocr_completed);
-        }
-        if result.vlm_descriptions > 0 {
-            println!(
-                "VLM described: {} image file(s) via {}/{}",
-                result.vlm_descriptions, vlm_report.provider, vlm_report.model
-            );
-        }
-        if result.pdf_embedded_images_extracted > 0 || result.pdf_pages_rendered > 0 {
-            println!(
-                "PDF images: {} embedded extracted, {} skipped by filter, {} rendered page(s)",
-                result.pdf_embedded_images_extracted,
-                result.pdf_embedded_images_skipped_filter,
-                result.pdf_pages_rendered
-            );
-            println!(
-                "PDF image OCR: {} run(s), {} failure(s); VLM failures: {}",
-                result.pdf_image_ocr_runs,
-                result.pdf_image_ocr_failures,
-                result.pdf_image_vlm_failures
-            );
-        }
-        print_vlm_init_warning_if_needed(&vlm_report);
-        // COORD integrity summary: for the re-ingest we must see at a glance that no PDF silently
-        // fell back to bbox-less text. Printed whenever any PDF carried a coordinate verdict.
-        if result.pdf_coord_marker > 0 || result.pdf_coord_none > 0 {
-            println!(
-                "Marker coord: {} doc(s) COORD_MARKER (real bboxes), {} COORD_NONE (text fallback)",
-                result.pdf_coord_marker, result.pdf_coord_none
-            );
-            if result.pdf_coord_none > 0 {
-                println!(
-                    "  WARNING: {} PDF(s) landed in COORD_NONE — those chunks carry NO bboxes.",
-                    result.pdf_coord_none
-                );
-            }
-        }
-        for warning in &result.warnings {
-            println!("Warning: {warning}");
-        }
-        if result.sources_failed > 0 {
-            println!("Failed: {} sources", result.sources_failed);
-            for e in &result.errors {
-                eprintln!("  Error: {e}");
-            }
-        }
-    } else {
-        if is_video_path(&path) {
+    if !path.is_dir() {
+        if archon_docs::ingest::is_video_path(&path) {
             let result = archon_video::ingest::ingest_video(
                 archon_video::ingest::IngestOpts {
                     project_root: std::env::current_dir()?,
@@ -576,73 +531,34 @@ async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> R
                 return Ok(());
             }
         }
-        match ingest::ingest_file_with_policy(&db, &path, &policy).await {
-            Ok(r) if r.pipeline_failed => {
-                println!(
-                    "Registered: {}  (processing failed; document status is Failed)",
-                    r.document_id
-                );
-                print_vlm_init_warning_if_needed(&vlm_report);
-                for warning in &r.warnings {
-                    println!("Warning: {warning}");
-                }
-            }
-            Ok(r) if r.was_new && r.ocr_skipped => {
-                println!("Ingested: {}  (OCR skipped)", r.document_id);
-                print_vlm_init_warning_if_needed(&vlm_report);
-                for warning in &r.warnings {
-                    println!("Warning: {warning}");
-                }
-            }
-            Ok(r) if r.was_new => {
-                println!("Ingested: {}", r.document_id);
-                if let Some(coord) = r.pdf_coord {
-                    println!("Marker coord: {coord}");
-                }
-                if r.vlm_descriptions > 0 {
-                    println!(
-                        "VLM descriptions: {} via {}/{}",
-                        r.vlm_descriptions, vlm_report.provider, vlm_report.model
-                    );
-                }
-                if r.image_embeddings_stored > 0 {
-                    println!("Image embeddings: {}", r.image_embeddings_stored);
-                }
-                if r.pdf_embedded_images_extracted > 0 || r.pdf_pages_rendered > 0 {
-                    println!(
-                        "PDF images: {} embedded extracted, {} skipped by filter, {} rendered page(s)",
-                        r.pdf_embedded_images_extracted,
-                        r.pdf_embedded_images_skipped_filter,
-                        r.pdf_pages_rendered
-                    );
-                    println!(
-                        "PDF image OCR: {} run(s), {} failure(s); VLM failures: {}",
-                        r.pdf_image_ocr_runs, r.pdf_image_ocr_failures, r.pdf_image_vlm_failures
-                    );
-                }
-                print_vlm_init_warning_if_needed(&vlm_report);
-                for warning in &r.warnings {
-                    println!("Warning: {warning}");
-                }
-            }
-            Ok(_) => println!("Skipped: duplicate (same content hash)"),
-            Err(e) => anyhow::bail!("Ingest failed: {e}"),
-        }
     }
 
-    Ok(())
-}
-
-fn is_video_path(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| {
-            matches!(
-                ext.to_ascii_lowercase().as_str(),
-                "mp4" | "mkv" | "mov" | "webm" | "m4v"
-            )
-        })
-        .unwrap_or(false)
+    // The default pipeline: ingest, index with the completion audit, vector-compact, paragraphs,
+    // block sizes, paragraphs under the heading rule, elements (`--defer-index`/`--defer-layers`).
+    let db_path = docs_db_path();
+    let mut on_event = |event: archon_knowledge::pipeline::PipelineEvent<'_>| {
+        use archon_knowledge::pipeline::{IngestOutcome, PipelineEvent};
+        match &event {
+            PipelineEvent::Ingested(IngestOutcome::Directory(result)) => {
+                ingest_output::print_directory(result, &vlm_report)
+            }
+            PipelineEvent::Ingested(IngestOutcome::File(r)) => {
+                ingest_output::print_file(r, &vlm_report)
+            }
+            _ => pipeline_output::print_stage(&event),
+        }
+    };
+    let report = archon_knowledge::pipeline::ingest_path(
+        &db,
+        Some(&db_path),
+        archon_knowledge::pipeline::IngestSource::Path(&path),
+        &policy,
+        options,
+        &mut on_event,
+    )
+    .await
+    .map_err(|e| anyhow::anyhow!("Ingest failed: {e}"))?;
+    pipeline_output::finish(&report)
 }
 
 fn print_vlm_init_warning_if_needed(report: &vlm_factory::VlmProviderInitReport) {
@@ -724,25 +640,48 @@ async fn handle_search_images(query: &str, limit: usize) -> Result<()> {
     }
 }
 
-async fn handle_search(query: &str, mode: &str, debug: bool) -> Result<()> {
+async fn handle_search(query: &str, mode: &str, doc: Option<&str>, debug: bool) -> Result<()> {
+    // Before the store is opened: a policy that does not load may give other weights than the default.
+    let cwd = std::env::current_dir()?;
+    let policy =
+        archon_policy::load_effective_policy(&cwd).map_err(|e| anyhow::anyhow!(e.refusal(&cwd)))?;
     let db = open_db()?;
     let mode = retrieval::SearchMode::parse(mode).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let policy = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| archon_policy::load_effective_policy(&cwd).ok())
-        .unwrap_or_default();
-
-    match retrieval::search_with_policy(&db, query, 10, mode, &policy) {
-        Ok(results) => {
+    if mode != retrieval::SearchMode::Exact {
+        crate::command::docs_vector::print_left_behind_vectors(&db);
+        crate::command::docs_vector::print_missing_vectors(&db);
+    }
+    // --doc is a post-filter: retrieval ranks corpus-wide, then results outside the
+    // pinned document are dropped (the retrieval-contamination rule once several
+    // versions of one work coexist in the store).
+    let over_fetch = if doc.is_some() { 50 } else { 10 };
+    match retrieval::search_with_policy(&db, query, over_fetch, mode, &policy) {
+        Ok(mut results) => {
+            if let Some(d) = doc {
+                results.results.retain(|r| r.document_id == d);
+                results.results.truncate(10);
+            }
             if results.results.is_empty() && results.total_chunks == 0 {
                 println!("No documents indexed. Use 'archon docs ingest <path>' first.");
                 return Ok(());
             }
+            let print_warnings = || {
+                for warning in &results.warnings {
+                    println!("Warning: {warning}");
+                }
+            };
             if results.results.is_empty() {
-                println!(
-                    "No results found. {} chunks stored, {} chunks indexed, but none matched your query.",
-                    results.total_chunks, results.total_indexed_chunks
-                );
+                if let Some(d) = doc {
+                    println!(
+                        "No results within document {d} (corpus-wide hits may exist — rerun without --doc)."
+                    );
+                } else {
+                    println!(
+                        "No results found. {} chunks stored, {} chunks indexed, but none matched your query.",
+                        results.total_chunks, results.total_indexed_chunks
+                    );
+                }
+                print_warnings();
                 return Ok(());
             }
             println!(

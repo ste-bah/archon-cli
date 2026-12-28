@@ -82,3 +82,29 @@ src/command/fixtures/** text eol=lf
 # #485: RocksDB 9.8.4 fixtures are binary databases; never convert line endings.
 tests/fixtures/rocksdb-9.8.4/** -text
 tests/fixtures/rocksdb-9.8.4/generator/** text
+
+# Binary file types keep their bytes everywhere, including under the
+# **/tests/fixtures/** text rule above (a PDF fixture's CR LF pairs were
+# rewritten on add and the PDF corrupted). Kept last so it wins. The list is
+# the binary types tracked in the tree plus the common image, font and archive
+# types.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.wasm binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.pfb binary
+*.bcmap binary
+*.icc binary
+*.db binary
+*.sqlite binary
+*.sst binary
+*.zip binary
+*.gz binary

@@ -143,6 +143,19 @@
   white-space: nowrap;
 }
 
+/* A failure is told in full below the file's name, so the chip grows with it. */
+.attachment-chip:has(.attachment-chip__failure) {
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+}
+
+.attachment-chip em.attachment-chip__failure {
+  display: block;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
 .composer button {
   display: inline-flex;
   align-items: center;

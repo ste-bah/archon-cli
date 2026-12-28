@@ -35,6 +35,13 @@ pub enum KbAction {
         /// Knowledge-base name to attach the ingested source to
         #[arg(long, alias = "domain")]
         kb: Option<String>,
+        /// Store the chunks only: no index, no completion audit, no vector-compact and no
+        /// layers (they need the index); run `docs index` later
+        #[arg(long)]
+        defer_index: bool,
+        /// Index, audit and compact, but build no paragraph, block-size or element layers
+        #[arg(long)]
+        defer_layers: bool,
     },
     /// List all nodes in the knowledge base
     List {
@@ -106,9 +113,13 @@ pub enum KbAction {
         /// Knowledge-base name to reprocess
         #[arg(long, alias = "domain")]
         kb: String,
-        /// Do not run semantic indexing after reprocess; run `docs index` later
+        /// Do not run semantic indexing after reprocess, nor the layers that need it; run
+        /// `docs index` later
         #[arg(long)]
         defer_index: bool,
+        /// Index, audit and compact, but build no paragraph, block-size or element layers
+        #[arg(long)]
+        defer_layers: bool,
     },
     /// List every knowledge base in the store with its document count
     ///
