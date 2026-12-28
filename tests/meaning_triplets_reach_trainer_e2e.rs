@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use archon_meaning::HydratedTriplet;
 use archon_pipeline::learning::gnn::auto_trainer::{AutoTrainer, AutoTrainerConfig};
@@ -9,6 +9,9 @@ use archon_pipeline::learning::gnn::trainer::TrainingConfig;
 use archon_pipeline::learning::gnn::triplets_loss::TripletBatch;
 use archon_pipeline::learning::gnn::weights::WeightStore;
 use archon_pipeline::learning::gnn::{GnnConfig, GnnEnhancer};
+
+/// The training run's own runtime bound, for the trainer and the run alike.
+const TRAINING_RUNTIME_MS: u64 = 30_000;
 
 #[test]
 fn meaning_triplets_reach_trainer_e2e() {
@@ -35,7 +38,7 @@ fn meaning_triplets_reach_trainer_e2e() {
             first_run_threshold: 1,
             tick_interval_ms: 10,
             min_throttle_ms: 0,
-            max_runtime_ms: 30_000,
+            max_runtime_ms: TRAINING_RUNTIME_MS,
             ..AutoTrainerConfig::default()
         }));
         let sample_provider: Arc<dyn Fn() -> Vec<TrajectoryWithFeedback> + Send + Sync> =
@@ -70,16 +73,23 @@ fn meaning_triplets_reach_trainer_e2e() {
             TrainingConfig {
                 max_epochs: 1,
                 batch_size: 4,
-                max_runtime_ms: 30_000,
+                max_runtime_ms: TRAINING_RUNTIME_MS,
                 ..TrainingConfig::default()
             },
             sample_provider,
             triplet_provider,
         );
         trainer.record_memories(1);
-        for _ in 0..100 {
+        // What is under test is that the triplets reach the trainer, not how
+        // fast one training run ends: wait as long as the run itself may take.
+        // A fixed 2 s ran out on a loaded host before the run finished.
+        let deadline = Instant::now() + Duration::from_millis(TRAINING_RUNTIME_MS);
+        loop {
             let status = trainer.status();
             if status.training_count > 0 && !status.training_in_progress {
+                break;
+            }
+            if Instant::now() >= deadline {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;

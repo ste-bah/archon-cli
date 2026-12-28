@@ -9,6 +9,50 @@ pub const CREDENTIALS_FILE_ENV: &str = "ARCHON_CREDENTIALS_FILE";
 pub const CODEX_AUTH_FILE_ENV: &str = "ARCHON_CODEX_AUTH_FILE";
 
 static REGISTERED: OnceLock<RwLock<BTreeSet<PathBuf>>> = OnceLock::new();
+thread_local! {
+    static ISOLATED: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Test-only switch: while the returned guard lives, every host
+/// credential store that the calling thread resolves lies under a scratch root
+/// that does not exist, instead of the user's home or an `ARCHON_*_FILE`
+/// override. A test that resolves provider credentials holds one, so a
+/// developer's real login is never read and never used to reach a provider.
+/// It is scoped to the thread, not the process, so tests that point `HOME` or
+/// an override at their own fixture store keep seeing it; and unlike a scratch
+/// `HOME` it holds on Windows, where the home directory does not come from an
+/// environment variable. Never called outside tests.
+#[doc(hidden)]
+#[must_use = "the stores are isolated only while the guard lives"]
+pub fn isolate_stores_for_tests() -> IsolatedStores {
+    let root = std::env::temp_dir().join(format!(
+        "archon-isolated-credential-stores-{}",
+        std::process::id()
+    ));
+    let previous = ISOLATED.with(|cell| cell.replace(Some(root)));
+    IsolatedStores { previous }
+}
+
+/// Restores the calling thread's previous store resolution on drop.
+#[doc(hidden)]
+pub struct IsolatedStores {
+    previous: Option<PathBuf>,
+}
+
+impl Drop for IsolatedStores {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        ISOLATED.with(|cell| *cell.borrow_mut() = previous);
+    }
+}
+
+fn isolated() -> Option<PathBuf> {
+    ISOLATED.with(|cell| cell.borrow().clone())
+}
+
+fn stores_home() -> PathBuf {
+    isolated().unwrap_or_else(home)
+}
 
 /// Host credential readers/writers register custom locations before exposing
 /// any agent launch. This records paths only, never secret values.
@@ -55,7 +99,7 @@ pub fn operator_grant_root() -> PathBuf {
 }
 
 pub fn default_provider_store() -> PathBuf {
-    default_provider_store_in(&home())
+    default_provider_store_in(&stores_home())
 }
 
 pub fn default_provider_store_in(home: &Path) -> PathBuf {
@@ -88,6 +132,9 @@ pub fn default_provider_store_in(home: &Path) -> PathBuf {
 // the credential file at all. The `#[cfg(test)]` hook above only ever
 // helped in-process unit tests.
 pub fn provider_store() -> PathBuf {
+    if isolated().is_some() {
+        return default_provider_store();
+    }
     override_path(CREDENTIALS_FILE_ENV).unwrap_or_else(default_provider_store)
 }
 
@@ -97,6 +144,9 @@ pub fn provider_store() -> PathBuf {
 // Worse than a red test -- it meant the auth-status tests read whatever
 // Codex credentials the developer actually had installed.
 pub fn codex_cli_store() -> PathBuf {
+    if isolated().is_some() {
+        return stores_home().join(".codex/auth.json");
+    }
     override_path(CODEX_AUTH_FILE_ENV).unwrap_or_else(|| home().join(".codex/auth.json"))
 }
 

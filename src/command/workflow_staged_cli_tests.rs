@@ -1,5 +1,19 @@
 use super::*;
 
+/// An empty provider environment that cannot fall back to the host user's
+/// real login while the returned guard lives: without it, a developer's
+/// credential file made the unreachable-critic tests build a client and send
+/// a real request.
+fn isolated_env() -> (
+    archon_shell::credential_paths::IsolatedStores,
+    archon_core::env_vars::ArchonEnvVars,
+) {
+    (
+        archon_shell::credential_paths::isolate_stores_for_tests(),
+        archon_core::env_vars::load_env_vars_from(&std::collections::HashMap::new()),
+    )
+}
+
 /// The frozen file the fixtures below are bound to.
 fn ws() -> &'static Path {
     Path::new("tasks/TASK-WS-001.md")
@@ -67,7 +81,7 @@ async fn the_body_gate_reports_an_unreachable_critic_as_operational_never_a_pass
     assert!(clean.findings.is_empty(), "{}", clean.report);
     let mut config = archon_core::config::ArchonConfig::default();
     config.workflow.gate_mode = archon_core::config::GateMode::Enforce;
-    let env = archon_core::env_vars::load_env_vars_from(&std::collections::HashMap::new());
+    let (_stores, env) = isolated_env();
     let evaluation = audit_candidate_fidelity(
         cwd,
         &path,
@@ -112,7 +126,7 @@ async fn the_set_gate_reports_a_progress_baseline_before_it_builds_anything() {
     }
     let temp = tempfile::tempdir().unwrap();
     let config = archon_core::config::ArchonConfig::default();
-    let env = archon_core::env_vars::load_env_vars_from(&std::collections::HashMap::new());
+    let (_stores, env) = isolated_env();
     handle_staged_task_set_lint(
         temp.path(),
         None,
@@ -149,7 +163,7 @@ async fn the_set_gate_reports_an_unreachable_critic_as_operational_never_a_pass(
     let envelope = staging.join("gate-envelope.json");
     let mut config = archon_core::config::ArchonConfig::default();
     config.workflow.gate_mode = archon_core::config::GateMode::Enforce;
-    let env = archon_core::env_vars::load_env_vars_from(&std::collections::HashMap::new());
+    let (_stores, env) = isolated_env();
     handle_staged_task_set_lint(
         cwd,
         None,
@@ -217,7 +231,7 @@ async fn P6_2_handle_staged_task_file_lint_blocks_yaml_only_claim_before_critic(
     if std::env::var_os(CHILD).is_some() {
         let mut config = archon_core::config::ArchonConfig::default();
         config.workflow.gate_mode = archon_core::config::GateMode::Enforce;
-        let env = archon_core::env_vars::load_env_vars_from(&std::collections::HashMap::new());
+        let (_stores, env) = isolated_env();
         handle_staged_task_file_lint(
             &cwd,
             Some(&path),

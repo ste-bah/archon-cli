@@ -343,14 +343,28 @@ pub async fn resolve_and_validate_betas(
     client: &crate::anthropic::AnthropicClient,
     config_betas: Option<&[String]>,
 ) -> Vec<String> {
-    resolve_and_validate_betas_in(&beta_cache_root(), client, config_betas).await
+    resolve_and_validate_betas_in(
+        &beta_cache_root(),
+        client,
+        config_betas,
+        discover_betas_from_claude,
+    )
+    .await
 }
 
-/// [`resolve_and_validate_betas`], against an explicit cache root.
+/// [`resolve_and_validate_betas`], against an explicit cache root, with the
+/// discovery step passed in.
+///
+/// Discovery is a parameter rather than a call because it reads the Claude Code
+/// binary installed on the machine running the code. A test that passed its own
+/// root but called discovery directly would still take a different path on a
+/// machine where Claude Code is installed, and its assertions on the probe
+/// would then describe that machine rather than this function.
 pub(crate) async fn resolve_and_validate_betas_in(
     cache_root: &Path,
     client: &crate::anthropic::AnthropicClient,
     config_betas: Option<&[String]>,
+    discover: impl FnOnce() -> Vec<String>,
 ) -> Vec<String> {
     // Priority 1: explicit config override — user knows best, no validation needed
     if let Some(betas) = config_betas
@@ -368,7 +382,7 @@ pub(crate) async fn resolve_and_validate_betas_in(
     }
 
     // Priority 3: discover from Claude Code binary
-    let discovered = discover_betas_from_claude();
+    let discovered = discover();
 
     // Build candidate list: always start with DEFAULT_BETAS, then merge discovered
     let mut candidates: Vec<String> = DEFAULT_BETAS.iter().map(|s| s.to_string()).collect();

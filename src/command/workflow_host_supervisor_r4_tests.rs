@@ -9,8 +9,9 @@ use archon_shell::{
     teardown_progress::Progress,
 };
 use std::{cell::RefCell, io, path::Path, sync::Arc};
+type TeardownHook = Box<dyn FnOnce(&mut Tree)>;
 thread_local! {
-    static BEFORE: RefCell<Option<Box<dyn FnOnce(&mut Tree)>>> = RefCell::new(None);
+    static BEFORE: RefCell<Option<TeardownHook>> = RefCell::new(None);
 }
 pub(super) fn before_teardown(tree: &mut Tree) {
     if let Some(hook) = BEFORE.with(|hook| hook.borrow_mut().take()) {
@@ -52,25 +53,42 @@ fn request(root: &Path, mode: u32, pipe: u32) -> ResolvedHostCommand {
         spill_dir: None,
     }
 }
+/// Kills the survivor and waits until it is reaped. `identity_of` already
+/// calls a zombie gone, but a zombie still counts in its process group, which
+/// the heal check probes with `kill(-pgid, 0)`; its new parent reaps it when
+/// the scheduler lets it, late on a loaded host.
 async fn stop(pin: Pinned) {
     deliver(pin, libc::SIGKILL);
     let began = std::time::Instant::now();
     loop {
-        let gone = match identity_of(pin.pid) {
+        let exited = match identity_of(pin.pid) {
             Ok(Some(start)) => start != pin.start,
             Ok(None) => true,
             Err(_) => false, // a transient unreadable identity is not an exit
         };
-        if gone {
+        if exited && !zombie_of(pin) {
             break;
         }
-        deliver(pin, libc::SIGKILL);
+        if !exited {
+            deliver(pin, libc::SIGKILL);
+        }
         assert!(
-            began.elapsed() < Duration::from_secs(5),
-            "fixture survivor did not exit"
+            began.elapsed() < Duration::from_secs(30),
+            "fixture survivor did not exit and get reaped (exited: {exited})"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+/// Whether `pin`'s pid still names a zombie: `/proc/<pid>/stat` exists in
+/// state `Z`. A reaped or reused pid is no zombie of `pin`'s.
+fn zombie_of(pin: Pinned) -> bool {
+    std::fs::read_to_string(format!("/proc/{}/stat", pin.pid))
+        .ok()
+        .and_then(|stat| {
+            let state = stat.rsplit_once(") ")?.1.chars().next()?;
+            Some(state == 'Z')
+        })
+        .unwrap_or(false)
 }
 fn marker(records: &Path) -> std::path::PathBuf {
     std::fs::read_dir(records)

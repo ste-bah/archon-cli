@@ -427,6 +427,15 @@ fn parent_metadata_recreation_does_not_enter_author_recreated_route() {
     assert!(recreated_paths(&states).is_empty());
 }
 
+/// The move-aside of `data/state.txt` stamps `data` with the filesystem's
+/// current timestamp tick, and a write beside it in the same tick leaves the
+/// parent's mtime and ctime as they were (294 of 500 on ext4 at
+/// HZ=250). The check therefore waits, before its own write, until a probe
+/// outside `data` is newer than `data`: the write it then makes lands on a
+/// later tick and must change the parent's metadata.
+const AFTER_THE_MOVE_ASIDE_TICK: &str =
+    "touch .tick; until [ -n \"$(find .tick -newer data)\" ]; do sleep 0.01; touch .tick; done; ";
+
 #[test]
 fn unrelated_sibling_touch_keeps_the_parent_metadata_signal_on_legacy_path() {
     let project = tempfile::tempdir().unwrap();
@@ -434,7 +443,7 @@ fn unrelated_sibling_touch_keeps_the_parent_metadata_signal_on_legacy_path() {
     std::fs::write(project.path().join("data/state.txt"), "ready").unwrap();
     let markers = super::mutation::Markers::new();
     let wrapped = super::mutation::wrap(
-        "touch data/unrelated.txt; test -f data/state.txt",
+        &format!("{AFTER_THE_MOVE_ASIDE_TICK}touch data/unrelated.txt; test -f data/state.txt"),
         &["data/state.txt".into()],
         &[],
         &markers,

@@ -34,6 +34,8 @@ fn auth_parses_from_config_and_defaults_to_required() {
 
 #[test]
 fn a_keyless_endpoint_builds_a_client_with_no_key() {
+    // The host user's real login must not be visible to this test.
+    let _stores = archon_shell::credential_paths::isolate_stores_for_tests();
     let config = config(KEYLESS);
 
     let auth = resolve_configured_auth(&config.api, &env(&[]), None)
@@ -56,6 +58,8 @@ fn a_keyless_endpoint_builds_a_client_with_no_key() {
 
 #[test]
 fn without_auth_none_a_missing_key_is_the_same_error_as_before() {
+    // The host user's real login must not be visible to this test.
+    let _stores = archon_shell::credential_paths::isolate_stores_for_tests();
     let config = config(PROXY_ONLY);
 
     let error = resolve_configured_auth(&config.api, &env(&[]), None).unwrap_err();
@@ -70,6 +74,8 @@ fn without_auth_none_a_missing_key_is_the_same_error_as_before() {
 
 #[test]
 fn a_key_that_is_present_is_still_used() {
+    // The host user's real login must not be visible to this test.
+    let _stores = archon_shell::credential_paths::isolate_stores_for_tests();
     for text in [KEYLESS, PROXY_ONLY] {
         let config = config(text);
 
