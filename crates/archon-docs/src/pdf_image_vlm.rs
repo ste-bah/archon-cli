@@ -33,8 +33,9 @@ async fn describe_image_once(
     policy: archon_policy::EffectivePolicy,
     image_bytes: Vec<u8>,
 ) -> VlmImageResult {
+    let run = vlm::run_provider();
     let result = tokio::task::spawn_blocking(move || {
-        vlm::describe_registered_image(&policy, &image_bytes, None)
+        vlm::describe_image_in_run(run, &policy, &image_bytes, None)
     })
     .await;
     let result = match result {
@@ -74,7 +75,7 @@ fn is_retryable(result: &VlmImageResult) -> bool {
         VlmImageResult::Failed(message) => {
             message.contains("did not contain text")
                 || message.contains("provider returned empty")
-                || archon_llm::provider_fault::rate_limit_text_matches(&message)
+                || archon_llm::provider_fault::rate_limit_text_matches(message)
                 || message.contains("timed out")
                 || message.contains("status 5")
                 || message.contains("HTTP 5")

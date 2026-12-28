@@ -2,16 +2,45 @@ use anyhow::Result;
 use cozo::DbInstance;
 use std::sync::Arc;
 
-use archon_docs::vector_store::DocVectorStore;
+use archon_docs::vector_store::{DocVectorStore, left_behind_vectors, missing_vectors};
+
+/// Says on standard error where archon 1.9.3 left the vectors of this database, if it did, and how
+/// to bring them back. The command goes on either way, also when the check itself fails.
+pub(crate) fn print_left_behind_vectors(db: &DbInstance) {
+    let found = std::env::current_dir()
+        .map_err(anyhow::Error::from)
+        .and_then(|working_dir| left_behind_vectors(db, &working_dir));
+    match found {
+        Ok(None) => {}
+        Ok(Some(found)) => eprintln!("{}", found.note()),
+        Err(error) => tracing::warn!("cannot check for vectors of archon 1.9.3: {error:#}"),
+    }
+}
+
+/// Says on standard error how many indexed chunks have no vector while others have one, and how to
+/// make them. The command goes on either way, also when the check itself fails.
+pub(crate) fn print_missing_vectors(db: &DbInstance) {
+    match missing_vectors(db) {
+        Ok(None) => {}
+        Ok(Some(found)) => eprintln!(
+            "Note: {} of {} indexed chunk(s) have no vector, so search by meaning does not find \
+             them. Run `archon docs index --all` to make the vectors of all chunks again.",
+            found.missing, found.indexed_chunks
+        ),
+        Err(error) => tracing::warn!("cannot check for missing vectors: {error:#}"),
+    }
+}
 
 pub(crate) fn handle_vector_status(db: Arc<DbInstance>) -> Result<()> {
-    let store = DocVectorStore::acquire_default()?;
+    print_left_behind_vectors(&db);
+    print_missing_vectors(&db);
+    let store = DocVectorStore::acquire_for_db(&db)?;
     let legacy = archon_docs::vector_migration::legacy_vector_count(&db)?;
     let stats = store.stats(None)?;
     println!("Legacy Cozo vectors: {}", legacy);
     println!(
         "RocksDB vector store: {}",
-        archon_docs::vector_store::default_store_dir().display()
+        archon_docs::vector_store::store_dir_for_db(&db).display()
     );
     println!("Raw vectors:          {}", stats.raw_vectors);
     println!("Cache entries:        {}", stats.cache_entries);
@@ -36,7 +65,7 @@ pub(crate) fn handle_vector_migrate(
     batch_size: usize,
     after: Option<String>,
 ) -> Result<()> {
-    let store = DocVectorStore::acquire_default()?;
+    let store = DocVectorStore::acquire_for_db(&db)?;
     let report = archon_docs::vector_migration::migrate_legacy_vectors(
         &db,
         &store,
@@ -67,7 +96,7 @@ pub(crate) fn handle_vector_compact(
     let dimension = dimension
         .or_else(current_provider_dimension)
         .ok_or_else(|| anyhow::anyhow!("no embedding dimension available for vector compaction"))?;
-    let store = DocVectorStore::acquire_default()?;
+    let store = DocVectorStore::acquire_for_db(&db)?;
     let manifest = store.build_hnsw(&provider_name, dimension, limit)?;
     println!("Rust HNSW snapshot built.");
     println!("Provider:   {}", manifest.provider);

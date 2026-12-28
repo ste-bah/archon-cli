@@ -123,5 +123,6 @@ pub async fn handle_docs_command(
         DocsAction::VerifyIntegrity(DocsVerifyIntegrityArgs { doc, json }) => {
             handle_verify_integrity(doc.as_deref(), json).await
         }
+        DocsAction::Doctor => super::doctor::handle_doctor().await,
     }
 }

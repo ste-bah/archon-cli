@@ -6,7 +6,7 @@ use crate::embed::{get_provider, init_default_provider};
 use crate::errors::DocsError;
 use crate::retrieval::SearchResult;
 use crate::store;
-use crate::vector_store::DocVectorStore;
+use crate::vector_store::{DocVectorStore, left_behind_vectors};
 
 #[derive(Debug)]
 pub(crate) struct SemanticSearch {
@@ -62,7 +62,95 @@ fn hnsw_search(
     if let Some(results) = rocksdb_hnsw_search(db, provider_name, query_vec, top_k)? {
         return Ok(results);
     }
-    legacy_cozo_hnsw_search(db, query_vec, top_k)
+    // An index run of this version makes the old table and leaves it empty, so
+    // an answer with nothing in it says as little as a table that is not there.
+    // Only then is it worth a look why: the store may hold vectors of other
+    // providers, or none at all.
+    let answer = legacy_cozo_hnsw_search(db, query_vec, top_k);
+    let unexplained = match &answer {
+        Ok(results) => results.is_empty(),
+        Err(error) => is_relation_not_found(error) || is_of_another_length(error),
+    };
+    if unexplained && let Some(why) = why_no_vector_answered(db, provider_name) {
+        return Err(why);
+    }
+    answer
+}
+
+/// True when Cozo says a relation is not there. Only that message means the
+/// old table does not exist; every other failure of the old table stays an
+/// error and reaches the user unchanged.
+pub(crate) fn is_relation_not_found(error: &DocsError) -> bool {
+    matches!(
+        error,
+        DocsError::Retrieval { message }
+            if message.contains(crate::errors::COZO_RELATION_NOT_FOUND)
+    )
+}
+
+/// True when Cozo says that the old table has vectors of another length than
+/// the query. It says so of an empty table too.
+fn is_of_another_length(error: &DocsError) -> bool {
+    matches!(
+        error,
+        DocsError::Retrieval { message }
+            if message.contains(crate::errors::COZO_VECTOR_LENGTH_MISMATCH)
+    )
+}
+
+/// Why a search by meaning found nothing in the vector store and nothing in the
+/// old table: the providers the store's vectors belong to, the folder where
+/// they were left behind, or that there are none. `None` when the vector store
+/// cannot be read, or has vectors of the current provider by now: then the
+/// answer of the search is the better one.
+pub(crate) fn why_no_vector_answered(db: &DbInstance, provider_name: &str) -> Option<DocsError> {
+    let providers = DocVectorStore::acquire_for_db(db)
+        .and_then(|store| store.providers_with_vectors())
+        .ok()?;
+    let made_by = |providers: String| DocsError::VectorsFromAnotherProvider {
+        providers,
+        provider: provider_name.to_string(),
+    };
+    let others: Vec<&str> = providers
+        .iter()
+        .map(String::as_str)
+        .filter(|name| *name != provider_name)
+        .collect();
+    if !others.is_empty() {
+        return Some(made_by(others.join(", ")));
+    }
+    if !providers.is_empty() {
+        return None;
+    }
+    match provider_in_the_old_table(db) {
+        Some(provider) if provider == provider_name => {
+            return Some(DocsError::VectorsFromAnotherModel { provider });
+        }
+        Some(provider) => return Some(made_by(provider)),
+        None => {}
+    }
+    let left_behind = std::env::current_dir()
+        .ok()
+        .and_then(|working_dir| left_behind_vectors(db, &working_dir).ok().flatten());
+    Some(match left_behind {
+        Some(old) => DocsError::VectorsLeftBehind {
+            folder: old.old_dir.display().to_string(),
+        },
+        None => DocsError::NoVectors,
+    })
+}
+
+/// Who made a vector of the old table; `None` when it is empty or not there.
+fn provider_in_the_old_table(db: &DbInstance) -> Option<String> {
+    let rows = crate::cozo_retry::run_script_guarded(
+        db,
+        "?[provider] := *vec_text_chunks{provider} :limit 1",
+        Default::default(),
+        ScriptMutability::Immutable,
+        "who made the old vectors",
+    )
+    .ok()?;
+    Some(rows.rows.first()?[0].get_str()?.to_string())
 }
 
 fn rocksdb_hnsw_search(
@@ -71,7 +159,7 @@ fn rocksdb_hnsw_search(
     query_vec: &[f32],
     top_k: usize,
 ) -> Result<Option<Vec<SearchResult>>, DocsError> {
-    let vector_store = match DocVectorStore::acquire_default() {
+    let vector_store = match DocVectorStore::acquire_for_db(db) {
         Ok(store) => store,
         Err(error) => {
             tracing::warn!(%error, "RocksDB vector store unavailable; trying legacy Cozo HNSW");

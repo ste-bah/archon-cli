@@ -42,7 +42,7 @@ pub(crate) fn index_serially(
         writer_batch_size: options.effective_writer_batch_size(),
     };
     process_serial_batches(context, chunks, batch_size)?;
-    let result = crate::indexing::build_persisted_snapshot(provider, result)?;
+    let result = crate::indexing::build_persisted_snapshot(db, provider, result)?;
     emit_complete(progress, batch_total, &result, started);
     Ok(result)
 }

@@ -174,3 +174,88 @@ mod auto_workers_tests {
         assert_eq!(auto_image_workers(&r), 1);
     }
 }
+
+/// What an ingest says about a PDF's images on stderr, read from a child process.
+#[cfg(test)]
+mod progress_line_tests {
+    use super::super::*;
+    use crate::test_child;
+
+    const MODULE: &str = "pdf_image_enrichment::tests::progress_line_tests";
+
+    async fn enrich(images: &[PdfImage], scanned: bool) -> PipelineOutcome {
+        let db = DbInstance::new("mem", "", "").unwrap();
+        crate::schema::ensure_doc_schema(&db).unwrap();
+        let mut outcome = PipelineOutcome::default();
+        let chunks = enrich_pdf_images(
+            &db,
+            "doc-progress",
+            images,
+            1,
+            &archon_policy::EffectivePolicy::default(),
+            &BTreeMap::new(),
+            &mut BTreeMap::new(),
+            &mut outcome,
+            Some(scanned),
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(chunks.is_empty(), "{chunks:?}");
+        outcome
+    }
+
+    #[tokio::test]
+    async fn enriching_a_pdf_without_images() {
+        // Scanned: a book whose page scans the image filter left out has none to enrich either.
+        for scanned in [false, true] {
+            let outcome = enrich(&[], scanned).await;
+            assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+        }
+    }
+
+    #[tokio::test]
+    async fn enriching_a_pdf_with_one_image() {
+        // No page artifact is stored for its page, so the image is skipped before any OCR.
+        let image = PdfImage {
+            bytes: vec![],
+            mime: "image/png",
+            source_page: 1,
+            source_pages: vec![1],
+            width: 600,
+            height: 400,
+            origin: PdfImageOrigin::Embedded { xobject_name: None },
+        };
+        let outcome = enrich(&[image], false).await;
+        assert_eq!(outcome.warnings.len(), 1, "{:?}", outcome.warnings);
+    }
+
+    #[test]
+    fn a_pdf_without_images_prints_no_enrichment_line() {
+        let child = |test: &str| {
+            let out = test_child::run(&format!("{MODULE}::{test}"), &[], true);
+            test_child::stderr(&out)
+        };
+        let none = child("enriching_a_pdf_without_images");
+        assert!(!none.contains("PDF image enrichment"), "{none}");
+        // The control: one image, and the line is there, with its count.
+        let one = child("enriching_a_pdf_with_one_image");
+        assert!(
+            one.contains("PDF image enrichment: doc=doc-progress images=1 "),
+            "{one}"
+        );
+    }
+
+    #[test]
+    fn a_progress_line_is_captured_by_the_test_harness() {
+        // Written to the descriptor itself it landed inside libtest's own `test ... ok` line.
+        let name = format!("{MODULE}::enriching_a_pdf_with_one_image");
+        let out = test_child::run(&name, &[], false);
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            test_child::stderr(&out)
+        );
+        assert!(!said.contains("PDF image"), "{said}");
+    }
+}

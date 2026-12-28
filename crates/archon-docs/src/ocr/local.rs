@@ -10,7 +10,7 @@ use super::provider::{OcrExtractResult, OcrProvider, OcrRequest, ocr_timeout, pd
 use super::rapid;
 use crate::errors::DocsError;
 use crate::models::PageOffset;
-use crate::tool_path::command_path;
+use crate::tool_path::{PDFTOTEXT_ENV, TESSERACT, output_of};
 
 /// A local-first OCR provider that extracts native text from PDFs via
 /// `pdftotext`, falls back to rendering scanned pages via `pdftoppm`, OCRs
@@ -43,37 +43,107 @@ impl OcrProvider for LocalOcrProvider {
     }
 }
 
+async fn run_image_engine(
+    engine: &str,
+    path: &Path,
+    language_hint: Option<&str>,
+) -> Result<OcrExtractResult, DocsError> {
+    match engine {
+        "rapidocr" => rapid::extract_image_with_rapidocr(path).await,
+        _ => extract_image_with_tesseract(path, language_hint).await,
+    }
+}
+
+/// S8 arbiter: the second engine fires not only when the first FAILS but also
+/// when it succeeds with low-quality text; the higher-scoring result wins and
+/// every success carries engine + score provenance.
 async fn extract_image_local(
     path: &Path,
     language_hint: Option<&str>,
 ) -> Result<OcrExtractResult, DocsError> {
-    if rapid::prefer_rapidocr() {
-        let rapid_error = match rapid::extract_image_with_rapidocr(path).await {
-            Ok(result) => return Ok(result),
-            Err(error) => error.to_string(),
-        };
-        return extract_image_with_tesseract(path, language_hint)
-            .await
-            .map_err(|tesseract_error| DocsError::OcrApi {
-                message: format!(
-                    "{rapid_error}; tesseract fallback also failed: {tesseract_error}"
-                ),
-                status_code: None,
-            });
-    }
+    use super::provider::OcrQualityMeta;
+    use super::quality;
 
-    match extract_image_with_tesseract(path, language_hint).await {
-        Ok(result) => Ok(result),
-        Err(tesseract_error) if rapid::allow_rapidocr_fallback() => {
-            let tesseract_error = tesseract_error.to_string();
-            rapid::extract_image_with_rapidocr(path)
-                .await
-                .map_err(|rapid_error| DocsError::OcrApi {
+    let (primary, secondary) = if rapid::prefer_rapidocr() {
+        ("rapidocr", "tesseract")
+    } else {
+        ("tesseract", "rapidocr")
+    };
+    // tesseract is always a valid fallback for rapidocr; the reverse is policy-gated.
+    let secondary_allowed = secondary != "rapidocr" || rapid::allow_rapidocr_fallback();
+
+    match run_image_engine(primary, path, language_hint).await {
+        Ok(mut result) => {
+            let q = quality::score_text(&result.full_text);
+            let floor = quality::quality_floor();
+            if q.score >= floor || !secondary_allowed || !quality::arbiter_enabled() {
+                result.quality = Some(OcrQualityMeta {
+                    engine: primary.to_string(),
+                    score: q.score,
+                    escalated: false,
+                    note: (!q.reasons.is_empty()).then(|| q.reasons.join(", ")),
+                });
+                return Ok(result);
+            }
+            match run_image_engine(secondary, path, language_hint).await {
+                Ok(mut alt) => {
+                    let q2 = quality::score_text(&alt.full_text);
+                    let note = Some(format!(
+                        "arbiter {primary}={:.2} {secondary}={:.2}",
+                        q.score, q2.score
+                    ));
+                    if q2.score > q.score {
+                        alt.quality = Some(OcrQualityMeta {
+                            engine: secondary.to_string(),
+                            score: q2.score,
+                            escalated: true,
+                            note,
+                        });
+                        Ok(alt)
+                    } else {
+                        result.quality = Some(OcrQualityMeta {
+                            engine: primary.to_string(),
+                            score: q.score,
+                            escalated: true,
+                            note,
+                        });
+                        Ok(result)
+                    }
+                }
+                Err(second_error) => {
+                    result.quality = Some(OcrQualityMeta {
+                        engine: primary.to_string(),
+                        score: q.score,
+                        escalated: true,
+                        note: Some(format!(
+                            "low quality ({:.2} < {floor:.2}) but {secondary} failed: {second_error}",
+                            q.score
+                        )),
+                    });
+                    Ok(result)
+                }
+            }
+        }
+        Err(primary_error) if secondary_allowed => {
+            let primary_error = primary_error.to_string();
+            match run_image_engine(secondary, path, language_hint).await {
+                Ok(mut alt) => {
+                    let q2 = quality::score_text(&alt.full_text);
+                    alt.quality = Some(OcrQualityMeta {
+                        engine: secondary.to_string(),
+                        score: q2.score,
+                        escalated: true,
+                        note: Some(format!("{primary} failed: {primary_error}")),
+                    });
+                    Ok(alt)
+                }
+                Err(second_error) => Err(DocsError::OcrApi {
                     message: format!(
-                        "{tesseract_error}; RapidOCR fallback also failed: {rapid_error}"
+                        "{primary_error}; {secondary} fallback also failed: {second_error}"
                     ),
                     status_code: None,
-                })
+                }),
+            }
         }
         Err(error) => Err(error),
     }
@@ -84,15 +154,14 @@ async fn extract_image_with_tesseract(
     language_hint: Option<&str>,
 ) -> Result<OcrExtractResult, DocsError> {
     let started = Instant::now();
-    let mut command =
-        archon_shell::spawn::tokio_command(command_path("tesseract", "ARCHON_TESSERACT_BIN"));
-    command.arg(path).arg("stdout");
+    let mut args: Vec<&std::ffi::OsStr> = vec![path.as_os_str(), "stdout".as_ref()];
     if let Some(language) = language_hint.filter(|s| !s.trim().is_empty()) {
-        command.arg("-l").arg(language);
+        args.push("-l".as_ref());
+        args.push(language.as_ref());
     }
-    command.kill_on_drop(true);
+    let run = output_of(TESSERACT.0, TESSERACT.1, args);
 
-    let output = tokio::time::timeout(ocr_timeout(), command.output())
+    let output = tokio::time::timeout(ocr_timeout(), run)
         .await
         .map_err(|_elapsed| DocsError::OcrApi {
             message: format!(
@@ -133,6 +202,7 @@ async fn extract_image_with_tesseract(
         }],
         full_text: text,
         processing_duration_ms: started.elapsed().as_millis() as u64,
+        quality: None,
     })
 }
 
@@ -145,6 +215,7 @@ fn extract_text_file(path: &Path) -> Result<OcrExtractResult, DocsError> {
         page_offsets: offsets,
         full_text: content,
         processing_duration_ms: 0,
+        quality: None,
     })
 }
 
@@ -154,14 +225,9 @@ async fn extract_pdf_native(path: &Path) -> Result<OcrExtractResult, DocsError> 
     let path_str = path.to_string_lossy().to_string();
 
     // Try pdftotext (from poppler-utils) first — bounded like the other OCR-path subprocesses.
-    let mut command =
-        archon_shell::spawn::tokio_command(command_path("pdftotext", "ARCHON_PDFTOTEXT_BIN"));
-    command
-        .arg("-layout")
-        .arg(&path_str)
-        .arg("-")
-        .kill_on_drop(true);
-    let output = match tokio::time::timeout(ocr_timeout(), command.output()).await {
+    let args = ["-layout".as_ref(), path_str.as_ref(), "-".as_ref()];
+    let run = output_of("pdftotext", PDFTOTEXT_ENV, args);
+    let output = match tokio::time::timeout(ocr_timeout(), run).await {
         Ok(output) => output,
         Err(_elapsed) => {
             return Err(DocsError::OcrApi {
@@ -186,6 +252,7 @@ async fn extract_pdf_native(path: &Path) -> Result<OcrExtractResult, DocsError> 
                 page_count,
                 page_offsets: offsets,
                 processing_duration_ms: 0,
+                quality: None,
             })
         }
         Ok(out) => {
@@ -251,19 +318,15 @@ async fn extract_scanned_pdf(
         page_offsets: offsets,
         full_text,
         processing_duration_ms: started.elapsed().as_millis() as u64,
+        quality: None,
     })
 }
 
 async fn render_pdf_pages(path: &Path, render_dir: &Path) -> Result<Vec<PathBuf>, DocsError> {
     let prefix = render_dir.join("page");
-    let mut command =
-        archon_shell::spawn::tokio_command(command_path("pdftoppm", "ARCHON_PDFTOPPM_BIN"));
-    command
-        .arg("-png")
-        .arg(path)
-        .arg(&prefix)
-        .kill_on_drop(true);
-    let output = tokio::time::timeout(pdf_render_timeout(), command.output())
+    let args = ["-png".as_ref(), path.as_os_str(), prefix.as_os_str()];
+    let run = output_of("pdftoppm", "ARCHON_PDFTOPPM_BIN", args);
+    let output = tokio::time::timeout(pdf_render_timeout(), run)
         .await
         .map_err(|_elapsed| DocsError::OcrApi {
             message: format!(
@@ -342,98 +405,5 @@ fn compute_pdf_page_offsets(text: &str) -> Vec<PageOffset> {
 // Unix-gated: the OCR command mocks are `#!/bin/sh` scripts made executable
 // with `chmod 0755`, which has no Windows equivalent.
 #[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    fn write_executable(path: &Path, body: &str) {
-        fs::write(path, body).unwrap();
-        let mut perms = fs::metadata(path).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(path, perms).unwrap();
-    }
-
-    fn set_ocr_command_env(pdftotext: &Path, pdftoppm: &Path, tesseract: &Path, log: &Path) {
-        unsafe {
-            std::env::set_var("ARCHON_PDFTOTEXT_BIN", pdftotext);
-            std::env::set_var("ARCHON_PDFTOPPM_BIN", pdftoppm);
-            std::env::set_var("ARCHON_TESSERACT_BIN", tesseract);
-            std::env::set_var("ARCHON_OCR_TEST_LOG", log);
-        }
-    }
-
-    struct OcrEnvGuard;
-
-    impl Drop for OcrEnvGuard {
-        fn drop(&mut self) {
-            unsafe {
-                std::env::remove_var("ARCHON_PDFTOTEXT_BIN");
-                std::env::remove_var("ARCHON_PDFTOPPM_BIN");
-                std::env::remove_var("ARCHON_TESSERACT_BIN");
-                std::env::remove_var("ARCHON_OCR_TEST_LOG");
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[serial_test::serial(docs_global_state)]
-    async fn test_scanned_pdf_fallback_renders_pages_and_ocr_source_of_truth() {
-        let temp = tempfile::tempdir().unwrap();
-        let log = temp.path().join("commands.log");
-        let pdftotext = temp.path().join("pdftotext");
-        let pdftoppm = temp.path().join("pdftoppm");
-        let tesseract = temp.path().join("tesseract");
-        let pdf = temp.path().join("scan.pdf");
-        fs::write(&pdf, b"%PDF fake scanned fixture").unwrap();
-
-        write_executable(
-            &pdftotext,
-            r#"#!/usr/bin/env bash
-echo "pdftotext:$*" >> "$ARCHON_OCR_TEST_LOG"
-exit 0
-"#,
-        );
-        write_executable(
-            &pdftoppm,
-            r#"#!/usr/bin/env bash
-echo "pdftoppm:$*" >> "$ARCHON_OCR_TEST_LOG"
-prefix="${@: -1}"
-printf 'png-one' > "${prefix}-1.png"
-printf 'png-two' > "${prefix}-2.png"
-"#,
-        );
-        write_executable(
-            &tesseract,
-            r#"#!/usr/bin/env bash
-echo "tesseract:$*" >> "$ARCHON_OCR_TEST_LOG"
-case "$1" in
-  *-1.png) echo "alpha page OCR" ;;
-  *) echo "beta page OCR" ;;
-esac
-"#,
-        );
-        set_ocr_command_env(&pdftotext, &pdftoppm, &tesseract, &log);
-        let _env_guard = OcrEnvGuard;
-
-        let result = LocalOcrProvider
-            .extract(OcrRequest {
-                file_path: pdf.to_string_lossy().to_string(),
-                document_id: "doc-scan".into(),
-                ocr_run_id: "ocr-scan".into(),
-                page_range: None,
-                language_hint: None,
-            })
-            .await
-            .unwrap();
-
-        assert_eq!(result.page_count, 2);
-        assert!(result.full_text.contains("alpha page OCR"));
-        assert!(result.full_text.contains("beta page OCR"));
-        assert_eq!(result.page_offsets.len(), 2);
-
-        let command_log = fs::read_to_string(log).unwrap();
-        assert!(command_log.contains("pdftotext:-layout"));
-        assert!(command_log.contains("pdftoppm:-png"));
-        assert_eq!(command_log.matches("tesseract:").count(), 2);
-    }
-}
+#[path = "local_tests.rs"]
+mod tests;

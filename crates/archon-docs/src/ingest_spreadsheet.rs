@@ -40,6 +40,8 @@ pub(crate) fn extract_spreadsheet(
         page_offsets,
         full_text,
         processing_duration_ms: started.elapsed().as_millis() as u64,
+        // Rendered from the workbook's cells, not OCR: there is no OCR quality to score.
+        quality: None,
     })
 }
 

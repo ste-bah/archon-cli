@@ -8,6 +8,7 @@ use crate::errors::{COZO_RELATION_NOT_FOUND, DocsError};
 use crate::hash::sha256_hex;
 use crate::ingest::{IngestFileResult, run_ingest_pipeline_with_bytes};
 use crate::models::{DocumentStatus, ProcessingJob};
+use crate::pdf_native_source::NativeRouteCheck;
 use crate::schema::ensure_doc_schema;
 use crate::store;
 
@@ -30,6 +31,45 @@ pub async fn reprocess_document_with_policy(
     db: &DbInstance,
     document_id: &str,
     policy: &archon_policy::EffectivePolicy,
+) -> Result<ReprocessDocumentResult, DocsError> {
+    reprocess_document_in_run(db, document_id, policy, &NativeRouteCheck::default())
+        .await
+        .map_err(|failed| failed.error)
+}
+
+/// Why a document was not reprocessed, and what that cost it.
+#[derive(Debug)]
+pub struct ReprocessError {
+    pub error: DocsError,
+    /// The document's earlier evidence is gone, or a part of it. When false, nothing of the
+    /// document was changed.
+    pub evidence_gone: bool,
+}
+
+/// [`reprocess_document_with_policy`] for one document of a run over several: `native` is the
+/// run's, so the interpreter and the script of the native route are tried once for all of them.
+pub async fn reprocess_document_in_run(
+    db: &DbInstance,
+    document_id: &str,
+    policy: &archon_policy::EffectivePolicy,
+    native: &NativeRouteCheck,
+) -> Result<ReprocessDocumentResult, ReprocessError> {
+    let mut evidence_gone = false;
+    reprocess_document(db, document_id, policy, native, &mut evidence_gone)
+        .await
+        .map_err(|error| ReprocessError {
+            error,
+            evidence_gone,
+        })
+}
+
+/// `evidence_gone` is set as soon as a row of the document may be removed.
+async fn reprocess_document(
+    db: &DbInstance,
+    document_id: &str,
+    policy: &archon_policy::EffectivePolicy,
+    native: &NativeRouteCheck,
+    evidence_gone: &mut bool,
 ) -> Result<ReprocessDocumentResult, DocsError> {
     ensure_doc_schema(db).map_err(storage)?;
     let doc = store::get_doc_source(db, document_id)
@@ -58,17 +98,24 @@ pub async fn reprocess_document_with_policy(
         });
     }
 
+    crate::tool_path::check_variables(&doc.media_type)?;
+    native.before_clearing(&doc, &policy.docs.pdf).await?;
+
     // Own the document's ingest claim, so no other run resumes it meanwhile.
     let mut claim_slot =
         store::ClaimSlot::for_content(db, &doc.content_hash).map_err(DocsError::storage)?;
     let claim =
         store::claim_for_reprocess(db, document_id, &mut claim_slot).map_err(DocsError::storage)?;
-    let cleared = clear_generated_evidence(db, document_id)?;
+    let cleared = count_evidence(db, document_id)?;
+    remove_vectors(db, document_id)?;
+    *evidence_gone = true;
+    remove_rows(db, document_id)?;
     store::update_doc_status(db, document_id, &DocumentStatus::Ingesting).map_err(storage)?;
     let job_id = insert_reprocess_job(db, document_id, "running", None)?;
 
-    let mut pipeline_failed = false;
-    let mut outcome = match run_ingest_pipeline_with_bytes(
+    // The pipeline's error, if it failed; the terminal status and the claim are settled once,
+    // below, after the gate.
+    let (mut outcome, pipeline_error) = match run_ingest_pipeline_with_bytes(
         db,
         document_id,
         &doc.source_path,
@@ -78,32 +125,43 @@ pub async fn reprocess_document_with_policy(
     )
     .await
     {
-        Ok(outcome) => {
-            store::finish_claimed_ingest(db, document_id, &DocumentStatus::Ingested, claim)
-                .map_err(DocsError::storage)?;
-            update_reprocess_job(db, &job_id, document_id, "completed", None)?;
-            outcome
-        }
+        Ok(outcome) => (outcome, None),
         // A busy store is a resumable pause, as in ingest: the claim is
         // released, not completed, so the next run resumes this document.
         Err(e @ DocsError::StoreBusy(_)) => return Err(e),
-        Err(err) => {
-            pipeline_failed = true;
+        // A fault of the run that only this document's sidecar shows (the others are refused above):
+        // the document is Failed, as on ingest, and the reprocess stops.
+        Err(err) if err.stops_a_reprocess() => {
             store::finish_claimed_ingest(db, document_id, &DocumentStatus::Failed, claim)
                 .map_err(DocsError::storage)?;
             update_reprocess_job(db, &job_id, document_id, "failed", Some(&err.to_string()))?;
+            return Err(err);
+        }
+        Err(err) => {
             let mut outcome = crate::ingest::PipelineOutcome::default();
             outcome.warnings.push(format!("reprocess failed: {err}"));
-            outcome
+            (outcome, Some(err.to_string()))
         }
     };
-    let chunks_registered = store::list_chunks_for_doc(db, document_id)
-        .map_err(storage)?
-        .len();
-    if chunks_registered == 0 && !pipeline_failed {
-        outcome
-            .warnings
-            .push("reprocess completed but produced no chunks".into());
+    // The same gate as a fresh ingest: text that does not pass leaves the document Failed, never
+    // Ingested with no chunks, for instance.
+    let failure = match pipeline_error {
+        Some(error) => Some(crate::ingest_resume::one_line(&error)),
+        None => crate::ingest_resume::admit(db, document_id, &doc.media_type, &mut outcome)?,
+    };
+    let pipeline_failed = failure.is_some();
+    native.document_done(&outcome, pipeline_failed);
+    match &failure {
+        None => {
+            store::finish_claimed_ingest(db, document_id, &DocumentStatus::Ingested, claim)
+                .map_err(DocsError::storage)?;
+            update_reprocess_job(db, &job_id, document_id, "completed", None)?;
+        }
+        Some(error) => {
+            store::finish_claimed_ingest(db, document_id, &DocumentStatus::Failed, claim)
+                .map_err(DocsError::storage)?;
+            update_reprocess_job(db, &job_id, document_id, "failed", Some(error))?;
+        }
     }
 
     Ok(ReprocessDocumentResult {
@@ -114,6 +172,7 @@ pub async fn reprocess_document_with_policy(
             was_new: false,
             ocr_skipped: false,
             pipeline_failed,
+            failure,
             warnings: outcome.warnings,
             image_embeddings_stored: outcome.image_embeddings_stored,
             vlm_descriptions: outcome.vlm_descriptions,
@@ -137,7 +196,14 @@ pub(crate) fn clear_generated_evidence(
     db: &DbInstance,
     document_id: &str,
 ) -> Result<ClearedEvidence, DocsError> {
-    let cleared = ClearedEvidence {
+    let cleared = count_evidence(db, document_id)?;
+    remove_vectors(db, document_id)?;
+    remove_rows(db, document_id)?;
+    Ok(cleared)
+}
+
+fn count_evidence(db: &DbInstance, document_id: &str) -> Result<ClearedEvidence, DocsError> {
+    Ok(ClearedEvidence {
         chunks: store::list_chunks_for_doc(db, document_id)
             .map_err(storage)?
             .len(),
@@ -150,53 +216,103 @@ pub(crate) fn clear_generated_evidence(
         image_descriptions: store::list_image_descriptions_for_doc(db, document_id)
             .map_err(storage)?
             .len(),
-    };
-    remove_generated_rows(db, document_id)?;
-    Ok(cleared)
+    })
 }
 
-fn remove_generated_rows(db: &DbInstance, document_id: &str) -> Result<(), DocsError> {
+/// Removes the document's vectors, all or none, and comes before [`remove_rows`].
+fn remove_vectors(db: &DbInstance, document_id: &str) -> Result<(), DocsError> {
+    // the RocksDB raw vector store is keyed by chunk id and is NOT covered by the
+    // Cozo removals below. Drop this document's chunk vectors before the chunk rows go, or
+    // the previous chunking's vectors survive every reprocess and bloat each HNSW snapshot.
+    let chunk_ids: Vec<String> = store::list_chunks_for_doc(db, document_id)
+        .map_err(storage)?
+        .into_iter()
+        .map(|chunk| chunk.chunk_id)
+        .collect();
+    // The store is the one this database's writers use (`store_dir_for_db`), never one under
+    // the process's working directory, and a store that does not exist is nothing to
+    // remove. It goes first, before any row: a store that cannot be opened fails the reprocess
+    // with its name and leaves the document's rows as they were, instead of a log line and
+    // vectors left behind.
+    if !chunk_ids.is_empty()
+        && let Some(vector_store) = crate::vector_store::DocVectorStore::existing_for_db(db)
+            .map_err(|error| storage(format!("{error:#}")))?
+    {
+        vector_store
+            .remove_chunk_vectors(&chunk_ids)
+            .map_err(|error| {
+                storage(format!(
+                    "remove vectors from vector store {}: {error:#}",
+                    crate::vector_store::store_dir_for_db(db).display()
+                ))
+            })?;
+    }
+    Ok(())
+}
+
+fn remove_rows(db: &DbInstance, document_id: &str) -> Result<(), DocsError> {
     crate::index_queue::remove_document_queue_rows(db, document_id).map_err(storage)?;
     let params = params(document_id);
+    // Rows keyed by an id that starts with the document's, and no document_id column.
+    // CLIP image/figure embeddings are page-keyed (page-{doc}-N and per-figure {page_id}-imgM):
+    // left behind, `search-images` would still return them as stale results. The native sidecar's
+    // block sizes are chunk-keyed: a run that records none (`tsv`, flat text) would leave the
+    // earlier run's to attach to another block with the same chunk and index.
+    for (relation, key, keys, id) in [
+        ("vec_page_images", "page_id", "page_id", "page"),
+        (
+            "doc_chunk_block_sizes",
+            "chunk_id",
+            "chunk_id, block_idx",
+            "chunk",
+        ),
+    ] {
+        let mut by_prefix = params.clone();
+        // Removing by prefix is safe: no id the program makes — a document id is `doc-` plus a
+        // UUID — is the start of another one followed by a dash.
+        let prefix = format!("{id}-{document_id}-");
+        by_prefix.insert("prefix".into(), DataValue::from(prefix.as_str()));
+        let script = format!(
+            "?[{keys}] := *{relation}{{{keys}}}, starts_with({key}, $prefix)
+             :rm {relation} {{ {keys} }}"
+        );
+        run_rm_optional(db, &script, by_prefix, relation)?;
+    }
+    // The document's one row of figure placements, which `build-elements` prefers to a folder.
     run_rm_optional(
         db,
-        "?[chunk_id] := *doc_chunks{chunk_id, document_id}, document_id = $did
-         :rm vec_text_chunks { chunk_id }",
+        "?[document_id] := *doc_figure_placements{document_id}, document_id = $did
+         :rm doc_figure_placements { document_id }",
         params.clone(),
-        "vec_text_chunks",
+        "doc_figure_placements",
     )?;
-    // CLIP image/figure embeddings are page-keyed (page-{doc}-N and per-figure {page_id}-imgM),
-    // all sharing the "page-{document_id}-" prefix. Remove them so reprocess doesn't leak/orphan
-    // image vectors (which `search-images` would otherwise still return as stale results).
-    {
-        let mut image_params = params.clone();
-        image_params.insert(
-            "img_prefix".into(),
-            DataValue::from(format!("page-{document_id}-").as_str()),
-        );
-        run_rm_optional(
-            db,
-            "?[page_id] := *vec_page_images{page_id}, starts_with(page_id, $img_prefix)
-             :rm vec_page_images { page_id }",
-            image_params,
-            "vec_page_images",
-        )?;
-    }
     // Chunk-keyed satellites have no document_id column → join through doc_chunks and
     // remove BEFORE the doc_chunks rows are deleted below (else the join finds nothing).
+    for relation in ["vec_text_chunks", "doc_chunk_spatial", "doc_chunk_hashes"] {
+        let script = format!(
+            "?[chunk_id] := *doc_chunks{{chunk_id, document_id}}, document_id = $did
+             :rm {relation} {{ chunk_id }}"
+        );
+        run_rm_optional(db, &script, params.clone(), relation)?;
+    }
+    // Block and page-break rows are keyed on (chunk_id, block_idx) / (chunk_id, offset):
+    // a re-chunking that yields FEWER rows would leave the higher keys of the previous
+    // run in place (stale spans, empty hashes, wrong pages). Remove them all.
     run_rm_optional(
         db,
-        "?[chunk_id] := *doc_chunks{chunk_id, document_id}, document_id = $did
-         :rm doc_chunk_spatial { chunk_id }",
+        "?[chunk_id, block_idx] := *doc_chunks{chunk_id, document_id}, document_id = $did, \
+         *doc_chunk_blocks{chunk_id, block_idx}
+         :rm doc_chunk_blocks { chunk_id, block_idx }",
         params.clone(),
-        "doc_chunk_spatial",
+        "doc_chunk_blocks",
     )?;
     run_rm_optional(
         db,
-        "?[chunk_id] := *doc_chunks{chunk_id, document_id}, document_id = $did
-         :rm doc_chunk_hashes { chunk_id }",
+        "?[chunk_id, offset_in_chunk] := *doc_chunks{chunk_id, document_id}, document_id = $did, \
+         *doc_chunk_page_breaks{chunk_id, offset_in_chunk}
+         :rm doc_chunk_page_breaks { chunk_id, offset_in_chunk }",
         params.clone(),
-        "doc_chunk_hashes",
+        "doc_chunk_page_breaks",
     )?;
     for (relation, key) in [
         ("doc_artifacts", "artifact_id"),
@@ -373,71 +489,5 @@ fn storage(error: impl std::fmt::Display) -> DocsError {
 }
 
 #[cfg(test)]
-mod tests {
-    use cozo::DbInstance;
-
-    use super::*;
-    use crate::ingest::ingest_file_with_policy;
-
-    fn test_db() -> DbInstance {
-        let db = DbInstance::new("mem", "", "").unwrap();
-        ensure_doc_schema(&db).unwrap();
-        db
-    }
-
-    // Serial with the docs_global_state group: ingest touches the process-global OCR/VLM/embedding
-    // provider registries (and cozo's shared in-memory engine), so running concurrently with the
-    // serial PDF tests let a mock provider's output leak into this doc's chunks — a flaky content
-    // assertion. Serializing removes the race.
-    #[tokio::test]
-    #[serial_test::serial(docs_global_state)]
-    async fn reprocess_preserves_source_and_kb_membership() {
-        let db = test_db();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("elliott-notes.md");
-        fs::write(&path, "Wave one starts the impulse.\nWave two retraces.\n").unwrap();
-        let policy = archon_policy::EffectivePolicy::default();
-
-        let original = ingest_file_with_policy(&db, &path, &policy).await.unwrap();
-        store::assign_document_to_kb(&db, "trading-elliott-wave", &original.document_id).unwrap();
-        let old_chunks = store::list_chunks_for_doc(&db, &original.document_id).unwrap();
-        assert!(!old_chunks.is_empty());
-
-        let result = reprocess_document_with_policy(&db, &original.document_id, &policy)
-            .await
-            .unwrap();
-
-        assert_eq!(result.ingest.document_id, original.document_id);
-        assert!(!result.ingest.was_new);
-        assert_eq!(result.cleared.chunks, old_chunks.len());
-        let doc = store::get_doc_source(&db, &original.document_id)
-            .unwrap()
-            .unwrap();
-        assert_eq!(doc.status, DocumentStatus::Ingested);
-        let kb_docs = store::list_kb_document_ids(&db, "trading-elliott-wave").unwrap();
-        assert_eq!(kb_docs, vec![original.document_id.clone()]);
-        let new_chunks = store::list_chunks_for_doc(&db, &original.document_id).unwrap();
-        assert!(!new_chunks.is_empty());
-        assert_eq!(old_chunks[0].content, new_chunks[0].content);
-    }
-
-    #[tokio::test]
-    #[serial_test::serial(docs_global_state)]
-    async fn reprocess_rejects_changed_source_content() {
-        let db = test_db();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("source.md");
-        fs::write(&path, "original").unwrap();
-        let policy = archon_policy::EffectivePolicy::default();
-        let original = ingest_file_with_policy(&db, &path, &policy).await.unwrap();
-
-        fs::write(&path, "changed").unwrap();
-        let err = reprocess_document_with_policy(&db, &original.document_id, &policy)
-            .await
-            .unwrap_err();
-
-        assert!(err.to_string().contains("source file content changed"));
-        let chunks = store::list_chunks_for_doc(&db, &original.document_id).unwrap();
-        assert_eq!(chunks.len(), 1);
-    }
-}
+#[path = "reprocess_tests.rs"]
+mod tests;

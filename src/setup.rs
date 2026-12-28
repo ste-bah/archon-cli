@@ -127,6 +127,11 @@ pub fn resolve_cli_flags(
 // broken, which is exactly what had happened — both built a mock audio source
 // (#192).
 
+/// A test runner's declaration of poppler and Python, read by the dev-only PDF test gate.
+pub(crate) const TEST_REQUIRE_PDF_TOOLS_ENV: &str = "ARCHON_TEST_REQUIRE_PDF_TOOLS";
+/// Its declaration of the hybrid engine's packages; both are known so that archon won't warn.
+pub(crate) const TEST_REQUIRE_PDF_PACKAGES_ENV: &str = "ARCHON_TEST_REQUIRE_PDF_PACKAGES";
+
 /// ARCHON_* names owned outside archon-core: trading data, and the marker
 /// a supervisor sets on host commands whose stderr renews its no-progress
 /// window (`archon_shell::progress`).
@@ -155,7 +160,27 @@ pub(crate) fn extra_known_env_vars() -> Vec<&'static str> {
             crate::command::topology_lint::fidelity_store::SOURCES_DIGEST_ENV,
             archon_docs::marker_source::CPU_TIMEOUT_SECS_ENV,
             archon_docs::marker_source::GPU_TIMEOUT_SECS_ENV,
+            archon_docs::marker_source::PAGE_OCR_ENV,
+            archon_docs::marker_source::EQUATION_TRIM_ENV,
             archon_docs::pdf::PDFINFO_BIN_ENV,
+            // The PDF-native / admissibility route's variables. Every one
+            // is referenced by constant: `workflow_host_environment_source_tests` requires that
+            // this function names no bare literal, and a constant is what keeps a rename honest.
+            // Their meanings: docs/ingestion/native-extraction-environment.md.
+            archon_docs::pdf_native_source::SCRIPT_ENV,
+            archon_docs::pdf_native_source::PYTHON_ENV,
+            archon_docs::pdf_native_source::TIMEOUT_SECS_ENV,
+            archon_docs::pdf_native_source::JOBS_ENV,
+            archon_docs::pdf_native_source::ORT_THREADS_ENV,
+            archon_docs::pdf_native_source::EQUATIONS_DIR_ENV,
+            archon_docs::pdf_native_source::VENV_ENV,
+            archon_docs::admissibility::ADMISSIBILITY_ENV,
+            archon_docs::ocr::quality::QUALITY_FLOOR_ENV,
+            archon_docs::ocr::quality::ARBITER_ENV,
+            archon_docs::two_up::FORCE_TWO_UP_ENV,
+            archon_docs::two_up::SEED_FILE_ENV,
+            TEST_REQUIRE_PDF_TOOLS_ENV,
+            TEST_REQUIRE_PDF_PACKAGES_ENV,
             archon_plugin::build_environment::RECHECK_SYMLINK_PRIVILEGE_ENV,
             archon_observability::transport::MIN_FREE_BYTES_ENV,
             archon_tui::terminal::keyboard::ENHANCEMENT_ENV,
@@ -331,6 +356,102 @@ mod extra_known_env_tests {
             &super::extra_known_env_vars(),
         );
         assert_eq!(unrecognized, vec!["ARCHON_FOO_UNKNOWN".to_string()]);
+    }
+
+    /// Every PDF-native and admissibility variable the route reads is
+    /// registered, so a start with one of them set emits no "unrecognized environment variable"
+    /// warning. This fails on the tree before the registration with all eleven names returned.
+    #[test]
+    fn the_pdf_native_and_admissibility_variables_are_recognized() {
+        let names = [
+            archon_docs::pdf_native_source::SCRIPT_ENV,
+            archon_docs::pdf_native_source::PYTHON_ENV,
+            archon_docs::pdf_native_source::TIMEOUT_SECS_ENV,
+            archon_docs::pdf_native_source::JOBS_ENV,
+            archon_docs::pdf_native_source::ORT_THREADS_ENV,
+            archon_docs::pdf_native_source::EQUATIONS_DIR_ENV,
+            archon_docs::admissibility::ADMISSIBILITY_ENV,
+            archon_docs::ocr::quality::QUALITY_FLOOR_ENV,
+            archon_docs::ocr::quality::ARBITER_ENV,
+            archon_docs::two_up::FORCE_TWO_UP_ENV,
+            archon_docs::two_up::SEED_FILE_ENV,
+        ];
+        assert_eq!(names.len(), 11, "eleven names, not seven");
+        let env: std::collections::HashMap<String, String> = names
+            .iter()
+            .map(|name| ((*name).to_string(), "1".to_string()))
+            .collect();
+        let unrecognized = archon_core::env_vars::warn_unrecognized_archon_vars(
+            &env,
+            &super::extra_known_env_vars(),
+        );
+        assert!(
+            unrecognized.is_empty(),
+            "these port variables would warn as unrecognized: {unrecognized:?}"
+        );
+        // The control: the check can still fail, so a green run means the registration works.
+        let unknown: std::collections::HashMap<String, String> =
+            [("ARCHON_NOT_A_PORT_VARIABLE".to_string(), "1".to_string())].into();
+        assert_eq!(
+            archon_core::env_vars::warn_unrecognized_archon_vars(
+                &unknown,
+                &super::extra_known_env_vars()
+            ),
+            vec!["ARCHON_NOT_A_PORT_VARIABLE".to_string()]
+        );
+    }
+
+    /// The native PDF route's variables under the names a user sets and
+    /// `docs/ingestion/native-extraction-environment.md` documents, each with its meaning. The
+    /// test above reads the constants; this one holds the constants to these names, so a constant
+    /// renamed in `archon-docs` (the documented name would then warn at start-up) fails here.
+    #[test]
+    fn the_native_route_variables_are_registered_under_their_documented_names() {
+        let documented = [
+            (
+                "ARCHON_PDF_NATIVE_SCRIPT",
+                "the sidecar script; set, the only place looked",
+            ),
+            ("ARCHON_PDF_NATIVE_PYTHON", "the sidecar's interpreter"),
+            (
+                "ARCHON_PDF_NATIVE_TIMEOUT_SECS",
+                "bound on one sidecar run, seconds (300)",
+            ),
+            (
+                "ARCHON_PDF_NATIVE_JOBS",
+                "sidecars a run keeps going at once",
+            ),
+            (
+                "ARCHON_PDF_NATIVE_ORT_THREADS",
+                "ONNX Runtime threads per sidecar",
+            ),
+            (
+                "ARCHON_ADMISSIBILITY",
+                "admission gate: enforce (default), warn, off",
+            ),
+            (
+                "ARCHON_EQUATIONS_DIR",
+                "experimental: equation-pass records; unset, nothing",
+            ),
+            ("ARCHON_PDF_NATIVE_VENV", "the install scripts' venv"),
+            ("ARCHON_MARKER_PAGE_OCR", "Marker: off re-reads no page"),
+            ("ARCHON_MARKER_EQUATION_TRIM", "Marker: off, no trim"),
+        ];
+        let known = super::extra_known_env_vars();
+        for (name, meaning) in documented {
+            let env = [(name.to_string(), "1".to_string())].into();
+            let unrecognized = archon_core::env_vars::warn_unrecognized_archon_vars(&env, &known);
+            assert!(
+                unrecognized.is_empty(),
+                "{name} ({meaning}) would warn as unrecognized at start-up"
+            );
+        }
+        // The control: an unregistered name of the same family still warns.
+        let env = [("ARCHON_PDF_NATIVE_NOT_READ".to_string(), "1".to_string())].into();
+        assert_eq!(
+            archon_core::env_vars::warn_unrecognized_archon_vars(&env, &known),
+            vec!["ARCHON_PDF_NATIVE_NOT_READ".to_string()]
+        );
     }
 
     #[test]

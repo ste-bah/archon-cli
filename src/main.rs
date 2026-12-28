@@ -30,6 +30,8 @@ mod runtime;
 pub(crate) mod session;
 pub(crate) mod session_loop;
 pub(crate) mod setup;
+#[cfg(test)]
+mod setup_pdf_gate_tests;
 mod slash_context;
 mod workspace_trust;
 

@@ -192,6 +192,38 @@ pub fn to_json(rows: &[Vec<String>]) -> String {
     format!("[{}]", objs.join(", "))
 }
 
+/// A grid the native sidecar already guarded is a table when it has at least 2 rows and at
+/// least 2 columns with text, and text outside its first row.
+pub fn is_structural_table(rows: &[Vec<String>]) -> bool {
+    let cols = ncols(rows);
+    let filled_cols = (0..cols)
+        .filter(|&c| {
+            rows.iter()
+                .any(|r| r.get(c).is_some_and(|s| !s.trim().is_empty()))
+        })
+        .count();
+    rows.len() >= 2
+        && filled_cols >= 2
+        && rows[1..]
+            .iter()
+            .any(|r| r.iter().any(|s| !s.trim().is_empty()))
+}
+
+/// A grid as plain text: one line per row, non-empty cells separated by a space.
+pub fn grid_text(rows: &[Vec<String>]) -> String {
+    rows.iter()
+        .map(|r| {
+            r.iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// `[TABLE] Page {p}, {r} rows × {c} columns\n` + context + markdown, as a Block.text
 /// so it flows through the chunker like any block (`create_table_chunks:287`).
 pub fn table_chunk_text(grid: &TableGrid, context_before: &str, context_after: &str) -> String {

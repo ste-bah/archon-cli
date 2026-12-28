@@ -119,7 +119,7 @@ fn assert_complete_follows_snapshot_publication(
     let result = crate::indexing::index_chunks_with_progress(&db, &options, |event| {
         if event.phase == IndexProgressPhase::Complete {
             completed = true;
-            let store = crate::vector_store::DocVectorStore::acquire_default().unwrap();
+            let store = crate::vector_store::DocVectorStore::acquire_for_db(&db).unwrap();
             assert!(
                 store.latest_hnsw_manifest(backend).unwrap().is_some(),
                 "Complete must follow persisted HNSW publication"
@@ -173,7 +173,7 @@ fn index_pending_builds_current_persisted_snapshot() {
     let chunk = insert_test_chunk(&db, "chunk-auto-snapshot", "automatic snapshot content");
 
     let result = index_pending_chunks(&db).unwrap();
-    let vector_store = crate::vector_store::DocVectorStore::acquire_default().unwrap();
+    let vector_store = crate::vector_store::DocVectorStore::acquire_for_db(&db).unwrap();
     let manifest = vector_store.latest_hnsw_manifest("mock").unwrap().unwrap();
 
     assert_eq!(result.indexed, 1);
@@ -202,7 +202,7 @@ fn parallel_indexing_builds_current_persisted_snapshot() {
     };
 
     let result = crate::indexing::index_chunks(&db, &options).unwrap();
-    let vector_store = crate::vector_store::DocVectorStore::acquire_default().unwrap();
+    let vector_store = crate::vector_store::DocVectorStore::acquire_for_db(&db).unwrap();
     let manifest = vector_store
         .latest_hnsw_manifest("parallel-mock")
         .unwrap()
@@ -223,7 +223,7 @@ fn index_chunk_builds_current_persisted_snapshot() {
     let chunk = insert_test_chunk(&db, "chunk-direct-snapshot", "direct snapshot content");
 
     index_chunk(&db, &chunk).unwrap();
-    let vector_store = crate::vector_store::DocVectorStore::acquire_default().unwrap();
+    let vector_store = crate::vector_store::DocVectorStore::acquire_for_db(&db).unwrap();
     let vector_count = vector_store.count_vectors(Some("mock")).unwrap();
     let manifest = vector_store.latest_hnsw_manifest("mock").unwrap().unwrap();
 
@@ -332,7 +332,7 @@ fn index_pending_command_indexes_pending_only() {
     let done_after = store::get_chunk_by_id(&db, "chunk-done").unwrap().unwrap();
     assert_eq!(done_after.embedding_status, "indexed");
 
-    let vector_store = crate::vector_store::DocVectorStore::acquire_default().unwrap();
+    let vector_store = crate::vector_store::DocVectorStore::acquire_for_db(&db).unwrap();
     assert!(vector_store.has_vector("mock", "chunk-pending").unwrap());
     assert!(!vector_store.has_vector("mock", "chunk-done").unwrap());
 }

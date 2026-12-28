@@ -188,6 +188,14 @@ struct RawVideoFramesPolicy {
     vlm: Option<bool>,
 }
 
+impl RawVideoPolicy {
+    /// The setting that names a program, for `loader/programs.rs`.
+    pub(crate) fn downloader_mut(&mut self) -> Option<&mut Option<String>> {
+        let acquire = self.acquire.as_mut()?;
+        Some(&mut acquire.external_downloader_bin)
+    }
+}
+
 pub(crate) fn apply_video(policy: &mut VideoPolicy, raw: RawVideoPolicy) {
     apply_bool(&mut policy.enabled, raw.enabled);
     apply_bool(&mut policy.allow_youtube, raw.allow_youtube);

@@ -6,6 +6,7 @@ use serde::Deserialize;
 use super::provider::OcrExtractResult;
 use crate::errors::DocsError;
 use crate::models::PageOffset;
+use crate::tool_path::{RAPIDOCR, command_path};
 
 pub async fn extract_image_with_rapidocr(path: &Path) -> Result<OcrExtractResult, DocsError> {
     run_rapidocr(path, RAPID_OCR_SCRIPT).await
@@ -13,9 +14,19 @@ pub async fn extract_image_with_rapidocr(path: &Path) -> Result<OcrExtractResult
 
 async fn run_rapidocr(path: &Path, script: &str) -> Result<OcrExtractResult, DocsError> {
     let started = Instant::now();
-    let mut command =
-        tokio::process::Command::from(archon_shell::spawn::isolated_python(python_bin(), script));
+    // Isolated like the PDF reader's interpreter (`-I -B -X utf8`, a bare name looked up on the
+    // `PATH` and never in the current folder): for `-c` the current folder would come first in
+    // the module search, so a `json.py` in a project folder would run.
+    let not_started = |e: std::io::Error| DocsError::OcrApi {
+        message: format!("start RapidOCR Python fallback: {e}"),
+        status_code: None,
+    };
+    let mut command = python_bin()
+        .and_then(|python| crate::pdf_native_source::PdfNativeSource::python_command(&python))
+        .map_err(not_started)?;
     command
+        .arg("-c")
+        .arg(script)
         .arg(path)
         .arg(min_score().to_string())
         // Bounded: a wedged interpreter is killed on the timeout drop, not left hanging a worker.
@@ -29,10 +40,7 @@ async fn run_rapidocr(path: &Path, script: &str) -> Result<OcrExtractResult, Doc
             ),
             status_code: None,
         })?
-        .map_err(|e| DocsError::OcrApi {
-            message: format!("start RapidOCR Python fallback: {e}"),
-            status_code: None,
-        })?;
+        .map_err(not_started)?;
 
     if !output.status.success() {
         return Err(DocsError::OcrApi {
@@ -57,6 +65,7 @@ async fn run_rapidocr(path: &Path, script: &str) -> Result<OcrExtractResult, Doc
         }],
         full_text: parsed.text,
         processing_duration_ms: started.elapsed().as_millis() as u64,
+        quality: None,
     })
 }
 
@@ -72,20 +81,20 @@ pub fn allow_rapidocr_fallback() -> bool {
         .unwrap_or(true)
 }
 
-fn python_bin() -> String {
-    if let Some(value) = std::env::var("ARCHON_RAPIDOCR_PYTHON")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-    {
-        return value;
+/// The interpreter: the one that the variable names, by the rule for every program variable (a
+/// relative path is an error), else the helper venv's, else `python3`.
+fn python_bin() -> std::io::Result<String> {
+    let (name, variable) = RAPIDOCR;
+    if std::env::var_os(variable).is_some_and(|value| !value.is_empty()) {
+        return Ok(command_path(name, variable)?.to_string_lossy().into_owned());
     }
     // Standalone fallback: the conventional archon helper venv bundles rapidocr, so RapidOCR
     // works with no env or config once `install-system-deps` has created it. Override with
     // ARCHON_RAPIDOCR_PYTHON.
     if let Some(venv_py) = marker_venv_python() {
-        return venv_py;
+        return Ok(venv_py);
     }
-    "python3".into()
+    Ok(name.into())
 }
 
 /// Interpreter inside `~/.archon-marker-venv`, if that venv exists.
@@ -96,7 +105,9 @@ fn python_bin() -> String {
 /// `python3` meant on PATH — usually nothing, or a system Python without rapidocr installed.
 /// `openbb_bin` in the binary crate already splits on `cfg!(windows)`; this now matches it.
 fn marker_venv_python() -> Option<String> {
-    venv_python(&dirs::home_dir()?.join(".archon-marker-venv"))
+    // A home that is not a full path would be a folder of the project archon is started in.
+    let home = dirs::home_dir().filter(|home| home.is_absolute())?;
+    venv_python(&home.join(".archon-marker-venv"))
 }
 
 /// The interpreter inside `venv`, if one is there.
@@ -166,7 +177,13 @@ except Exception:
     try:
         from rapidocr import RapidOCR
     except Exception as exc:
-        print(f"RapidOCR is not available: {exc}", file=sys.stderr)
+        print(
+            f"RapidOCR is not available: {exc} (looked for by {sys.executable}). "
+            "`scripts/install-system-deps.sh --with-ocr` (on Windows "
+            "`scripts\\install-system-deps.ps1 -WithOcr`) installs it; packages that pip put in the "
+            "per-user folder are not seen",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
 image_path = sys.argv[1]
@@ -365,22 +382,72 @@ sys.modules["rapidocr_onnxruntime"] = sys.modules[__name__]
         assert_eq!(result.full_text, "Keep this text");
     }
 
+    /// The stand-in is a package of the interpreter's own: an isolated interpreter finds it there,
+    /// and `PYTHONPATH` and the current folder are not looked in.
+    #[tokio::test]
+    #[serial_test::serial(docs_global_state)] // shares ARCHON_RAPIDOCR_PYTHON with the timeout test
+    async fn rapidocr_uses_the_packages_of_its_own_interpreter() {
+        if std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let venv = temp.path().join("venv");
+        let made = std::process::Command::new("python3")
+            .args(["-m", "venv", "--without-pip"])
+            .arg(&venv)
+            .status();
+        assert!(made.unwrap().success(), "python3 -m venv");
+        let python = venv_python(&venv).expect("the interpreter of the venv");
+        let packages = std::process::Command::new(&python)
+            .args([
+                "-c",
+                "import sysconfig; print(sysconfig.get_path('purelib'))",
+            ])
+            .output()
+            .unwrap();
+        let packages = String::from_utf8(packages.stdout).unwrap();
+        let package = Path::new(packages.trim()).join("rapidocr");
+        fs::create_dir(&package).unwrap();
+        fs::write(
+            package.join("__init__.py"),
+            r#"
+class RapidOCROutput:
+    def __init__(self):
+        self.txts = ("Keep this text", "12/34")
+        self.scores = (0.92, 0.99)
+
+class RapidOCR:
+    def __call__(self, image_path):
+        return RapidOCROutput()
+"#,
+        )
+        .unwrap();
+        let image = temp.path().join("image.png");
+        fs::write(&image, b"not-really-an-image").unwrap();
+
+        let _python_guard = EnvGuard::set("ARCHON_RAPIDOCR_PYTHON", &python);
+        let _engine_guard = EnvGuard::remove("ARCHON_OCR_ENGINE");
+
+        let result = extract_image_with_rapidocr(&image).await.unwrap();
+        assert_eq!(result.full_text, "Keep this text");
+    }
+
     // Only this test in the module needs an executable mock, so it is gated
-    // rather than the whole module: the other three stay live on Windows.
+    // rather than the whole module: the others stay live on Windows.
     #[cfg(unix)]
     #[tokio::test]
     #[serial_test::serial(docs_global_state)]
     async fn rapidocr_wedged_subprocess_times_out() {
-        use std::os::unix::fs::PermissionsExt;
-
         // A "python" that hangs forever must be bounded by ARCHON_OCR_TIMEOUT_SECS, not hang
         // the worker (kill_on_drop reaps it when the timeout drops the output future).
         let temp = tempfile::tempdir().unwrap();
         let hang = temp.path().join("hang.sh");
-        fs::write(&hang, "#!/usr/bin/env bash\nsleep 300\n").unwrap();
-        let mut perms = fs::metadata(&hang).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&hang, perms).unwrap();
+        crate::test_exec::write_executable(&hang, "#!/usr/bin/env bash\nsleep 300\n");
         let image = temp.path().join("image.png");
         fs::write(&image, b"not-really-an-image").unwrap();
 

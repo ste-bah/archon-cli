@@ -431,3 +431,23 @@ fn from_policy_forced_cpu_yields_cpu_device_and_env() {
         other => panic!("expected subprocess, got {other:?}"),
     }
 }
+
+#[test]
+fn the_sidecar_reads_the_variables_under_the_names_registered_for_it() {
+    // The sidecar is Python and not embedded, so the registry's scan of the production
+    // sources does not see what it reads; a name changed on one side only fails here.
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/archon_marker");
+    let mut read = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(&package).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "py") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            for part in text.split("os.environ.get(\"").skip(1) {
+                read.insert(part.split('"').next().unwrap().to_string());
+            }
+        }
+    }
+    read.retain(|name| name.starts_with("ARCHON_"));
+    let named = [EQUATION_TRIM_ENV, PAGE_OCR_ENV].map(str::to_string);
+    assert_eq!(read.into_iter().collect::<Vec<_>>(), named);
+}

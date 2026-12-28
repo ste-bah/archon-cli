@@ -13,6 +13,9 @@ pub(crate) async fn handle_status(db: Arc<DbInstance>) -> Result<()> {
     println!("  Failed:        {}", summary.failed);
     println!("Total chunks:    {}", summary.total_chunks);
     println!("Total pages:     {}", summary.total_pages);
+    for line in archon_docs::pdf_engine::status_lines(&summary.pdf_engines) {
+        println!("{line}");
+    }
     println!(
         "PDF images:      {} extracted",
         summary.pdf_embedded_images_extracted

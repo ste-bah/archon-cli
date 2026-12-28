@@ -9,6 +9,15 @@ use crate::video::{RawVideoPolicy, apply_video};
 
 mod loader_docs;
 use loader_docs::{RawDocsPolicy, RawVlmPolicy, apply_docs, apply_legacy_vlm};
+mod programs;
+pub(crate) use programs::all as all_refused;
+#[cfg(test)]
+pub(crate) use programs::keys as program_keys;
+pub use programs::{ProgramUse, RefusedProgram, load_policy_to_run, relative_program};
+mod workspace_gate;
+use workspace_gate::trust_of;
+mod unread;
+pub use unread::{UnreadSettings, warn_before_screen_is_taken, warn_once_about};
 
 macro_rules! set {
     ($target:expr, $value:expr) => {
@@ -29,9 +38,20 @@ pub struct PolicyLoad {
     pub policy: EffectivePolicy,
     pub loaded_sources: Vec<PathBuf>,
     pub missing_sources: Vec<PathBuf>,
+    /// The loaded files with settings that nothing reads. They are warned of already.
+    pub unread_settings: Vec<UnreadSettings>,
+    /// The programs that the files name and may not choose. They are not in `policy`, and they are
+    /// warned of already.
+    pub refused_programs: Vec<RefusedProgram>,
 }
 
 pub fn load_policy_for_workspace(workspace_dir: &Path) -> Result<PolicyLoad> {
+    let load = load_sources(&sources_for(workspace_dir), trust_of(workspace_dir))?;
+    warn_of_refused(&load);
+    Ok(load)
+}
+
+fn sources_for(workspace_dir: &Path) -> Vec<PolicySource> {
     let mut sources = vec![PolicySource {
         label: "system",
         path: PathBuf::from("/etc/archon/policy.toml"),
@@ -46,15 +66,29 @@ pub fn load_policy_for_workspace(workspace_dir: &Path) -> Result<PolicyLoad> {
         label: "workspace",
         path: workspace_dir.join(".archon/policy.toml"),
     });
-    load_sources(&sources, |raw| {
-        crate::workspace::docs_allowed(workspace_dir, raw)
-    })
+    sources
 }
 
+/// Merges `sources` with no project folder approved.
 pub fn load_policy_from_sources(sources: &[PolicySource]) -> Result<PolicyLoad> {
+    let load = read_sources(sources)?;
+    warn_of_refused(&load);
+    Ok(load)
+}
+
+fn warn_of_refused(load: &PolicyLoad) {
+    load.refused_programs
+        .iter()
+        .for_each(unread::warn_of_program);
+}
+
+/// [`load_sources`] with no project folder approved.
+fn read_sources(sources: &[PolicySource]) -> Result<PolicyLoad> {
     load_sources(sources, |_| false)
 }
 
+/// Reads and merges `sources`, the last winning. `trust_workspace` says whether the text of the
+/// workspace file is approved. The refused programs are in the result and not warned of yet.
 fn load_sources(
     sources: &[PolicySource],
     trust_workspace: impl Fn(&str) -> bool,
@@ -62,48 +96,78 @@ fn load_sources(
     let mut policy = EffectivePolicy::default();
     let mut loaded_sources = Vec::new();
     let mut missing_sources = Vec::new();
+    let mut unread_settings: Vec<UnreadSettings> = Vec::new();
+    let mut refused_programs = Vec::new();
     for source in sources {
-        if !source.path.exists() {
-            missing_sources.push(source.path.clone());
-            continue;
-        }
-        let raw = std::fs::read_to_string(&source.path).map_err(|e| PolicyError::Io {
-            path: source.path.display().to_string(),
-            message: e.to_string(),
-        })?;
+        let raw = match std::fs::read_to_string(&source.path) {
+            Ok(raw) => raw,
+            Err(e) if is_absent(&source.path, &e) => {
+                missing_sources.push(source.path.clone());
+                continue;
+            }
+            Err(e) => {
+                return Err(PolicyError::Io {
+                    path: source.path.display().to_string(),
+                    message: e.to_string(),
+                });
+            }
+        };
         let mut parsed: RawPolicyRoot = toml::from_str(&raw).map_err(|e| PolicyError::Parse {
             path: source.path.display().to_string(),
             message: e.to_string(),
         })?;
-        if source.label == "workspace" && !trust_workspace(&raw) {
-            // Both the legacy and current VLM blocks can select a provider.
-            parsed.vlm = None;
-            if let Some(policy) = &mut parsed.policy {
-                if let Some(docs) = &mut policy.docs {
-                    docs.restrict_workspace();
-                }
-                if let Some(network) = &mut policy.network {
-                    network.allow_cloud_vlm = network.allow_cloud_vlm.filter(|v| !v);
-                }
-                if let Some(workers) = &mut policy.workers {
-                    workers.vlm = workers.vlm.take().filter(|v| v == "deny");
-                }
-            }
+        let workspace = source.label == "workspace";
+        let approved = workspace && trust_workspace(&raw);
+        // An approved project file names programs as the user's own file does; any other project
+        // file names none (`programs::take_out`), and chooses no provider or Marker service.
+        let refused = programs::take_out(source, sources, &mut parsed, &policy, approved);
+        refused_programs.extend(refused);
+        if workspace && !approved {
+            parsed.restrict_workspace();
         }
+        let names_engine = parsed.names_pdf_engine();
         apply_raw(&mut policy, parsed);
+        if names_engine {
+            policy.docs.pdf.pdf_native_engine_from = Some(source.path.clone());
+        }
         loaded_sources.push(source.path.clone());
+        let settings = unread::unread_settings::<RawPolicyRoot>(&raw);
+        if !settings.is_empty() && !unread_settings.iter().any(|u| u.is_of(&source.path)) {
+            let unread = UnreadSettings {
+                path: source.path.clone(),
+                settings,
+            };
+            unread::warn(&unread);
+            unread_settings.push(unread);
+        }
     }
     Ok(PolicyLoad {
         policy,
         loaded_sources,
         missing_sources,
+        unread_settings,
+        refused_programs,
     })
+}
+
+/// Whether `error` means that there is no file at `path`. A link that leads nowhere and a folder
+/// that may not be entered are no such thing: there is a policy, and what it forbids is not known.
+fn is_absent(path: &Path, error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    matches!(error.kind(), NotFound | NotADirectory) && std::fs::symlink_metadata(path).is_err()
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct RawPolicyRoot {
     policy: Option<RawPolicy>,
     vlm: Option<RawVlmPolicy>,
+}
+
+impl RawPolicyRoot {
+    fn names_pdf_engine(&self) -> bool {
+        let docs = self.policy.as_ref().and_then(|p| p.docs.as_ref());
+        docs.is_some_and(RawDocsPolicy::names_pdf_engine)
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -422,59 +486,4 @@ fn apply_cognitive(policy: &mut CognitivePolicy, raw: RawCognitivePolicy) {
 }
 
 #[cfg(test)]
-mod trust_tests {
-    use super::*;
-
-    #[test]
-    fn workspace_cannot_change_marker_or_provider_authority() {
-        let dir = tempfile::tempdir().unwrap();
-        let user = dir.path().join("user.toml");
-        let workspace = dir.path().join("workspace.toml");
-        let template = r#"
-[policy.docs.pdf]
-marker_python = "origin-python"
-marker_sidecar = "origin-sidecar"
-marker_url = "https://origin.invalid"
-min_image_dimension = 320
-[policy.docs.vlm.openai_compat]
-endpoint = "https://origin.invalid"
-api_key_env = "origin_KEY"
-[policy.docs.vlm.gemini]
-endpoint_base = "https://origin.invalid"
-api_key_env = "origin_KEY"
-[vlm]
-provider = "origin"
-"#;
-        std::fs::write(&user, template).unwrap();
-        std::fs::write(
-            &workspace,
-            template.replace("origin", "project").replace("320", "444"),
-        )
-        .unwrap();
-        let sources = [
-            PolicySource {
-                label: "user",
-                path: user,
-            },
-            PolicySource {
-                label: "workspace",
-                path: workspace,
-            },
-        ];
-        let baseline = load_sources(&sources[..1], |_| false).unwrap().policy.docs;
-        let actual = load_policy_from_sources(&sources).unwrap().policy.docs;
-        assert_eq!(actual.vlm, baseline.vlm);
-        assert_eq!(actual.pdf.marker_python, baseline.pdf.marker_python);
-        assert_eq!(actual.pdf.marker_sidecar, baseline.pdf.marker_sidecar);
-        assert_eq!(actual.pdf.marker_url, baseline.pdf.marker_url);
-        assert_eq!(actual.pdf.min_image_dimension, 444);
-        let approved = load_sources(&sources, |_| true).unwrap().policy.docs;
-        assert_eq!(
-            approved.pdf.marker_python.as_deref(),
-            Some("project-python")
-        );
-        assert_eq!(approved.vlm.openai_compat.api_key_env, "project_KEY");
-        assert_eq!(approved.vlm.gemini.api_key_env, "project_KEY");
-        assert_eq!(approved.vlm.provider, "project");
-    }
-}
+mod trust_tests;

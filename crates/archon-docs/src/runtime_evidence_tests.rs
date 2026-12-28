@@ -81,7 +81,7 @@ impl Fixture {
         )
         .expect("index persisted evidence fixture");
         assert!(completed, "index completion event must be published");
-        let vectors = DocVectorStore::acquire_default().expect("acquire vector source of truth");
+        let vectors = DocVectorStore::acquire_for_db(&db).expect("acquire vector source of truth");
         let manifest = vectors
             .latest_hnsw_manifest(PROVIDER)
             .expect("read HNSW manifest")
@@ -106,7 +106,7 @@ impl Fixture {
     fn query_persisted_corpus(&self) -> QueryEvidence {
         let db = crate::open_docs_db_for_test(self.temp.path().join("docs.sqlite"))
             .expect("open persisted fixture database without cache or migration");
-        let vectors = DocVectorStore::acquire_default().expect("acquire persisted vector store");
+        let vectors = DocVectorStore::acquire_for_db(&db).expect("acquire persisted vector store");
         let manifest = vectors
             .latest_hnsw_manifest(PROVIDER)
             .expect("read persisted manifest")

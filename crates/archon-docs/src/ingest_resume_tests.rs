@@ -100,21 +100,25 @@ fn resume_after_pause_at(context: &'static str, paused_status: DocumentStatus) {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn directory_ingest_resumes_a_registration_paused_at_job_creation() {
     resume_after_pause_at("insert doc_processing_jobs", DocumentStatus::Discovered);
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn directory_ingest_resumes_a_registration_paused_at_page_creation() {
     resume_after_pause_at("insert doc_pages", DocumentStatus::Ingesting);
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn directory_ingest_resumes_a_registration_paused_at_chunk_creation() {
     resume_after_pause_at("insert doc_chunks", DocumentStatus::Ingesting);
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn text_source_resumes_a_registration_paused_before_its_artifacts() {
     let temp = tempfile::tempdir().unwrap();
     let db = crate::open_docs_db_for_test(temp.path().join("docs.db")).unwrap();
@@ -138,6 +142,7 @@ fn text_source_resumes_a_registration_paused_before_its_artifacts() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn a_live_ingest_of_the_same_content_is_skipped_not_resumed() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("docs.db");

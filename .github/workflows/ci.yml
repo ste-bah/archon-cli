@@ -31,6 +31,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # The PDF-native tests find scripts/archon_pdf_native_sidecar.py by walking up
+  # from the test executable. When CARGO_TARGET_DIR lies outside the checkout,
+  # that walk never reaches the repository and six archon-docs ingest tests see
+  # the flat-text route. Name the script.
+  ARCHON_PDF_NATIVE_SCRIPT: ${{ github.workspace }}/scripts/archon_pdf_native_sidecar.py
 
 jobs:
   fmt:
@@ -693,6 +698,16 @@ jobs:
       - *posix-rust-toolchain
       - *macos-rust-shims
       - *linux-system-deps
+      # The PDF tests need poppler. On a hosted Linux runner it is installed here, and the
+      # tests that need it run strictly: ARCHON_TEST_REQUIRE_PDF_TOOLS=1 makes a missing
+      # program a failure. Elsewhere they skip. The hybrid engine's packages (AGPL) are not
+      # installed in a Rust job, so the tests that need them skip here too.
+      - name: Install poppler for the PDF tests
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get install -y poppler-utils
+          pdftotext -v
+          echo "ARCHON_TEST_REQUIRE_PDF_TOOLS=1" >> "$GITHUB_ENV"
       - *linux-mold
       - *install-nextest
       - *install-nextest-windows

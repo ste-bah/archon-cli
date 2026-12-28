@@ -141,10 +141,12 @@ pub fn try_set_provider(provider: Box<dyn LocalEmbeddingProvider>) -> Result<(),
     Ok(())
 }
 
-/// Remove the global embedding provider (for testing).
-#[cfg(test)]
+/// Remove the global embedding provider. A test that installs one takes it away again with this,
+/// or a later test of the same process embeds through it.
 pub fn clear_provider() {
-    let _ = replace_provider_for_test(None);
+    if let Ok(mut guard) = PROVIDER.write() {
+        *guard = None;
+    }
 }
 
 #[cfg(test)]

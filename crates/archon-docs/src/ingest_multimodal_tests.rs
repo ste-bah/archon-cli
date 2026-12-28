@@ -163,3 +163,39 @@ async fn test_vlm_provider_failure_warns_but_keeps_ocr_ingest() {
     assert!(chunks[0].content.contains("OCR survives VLM failure"));
     reset_multimodal_test_providers();
 }
+
+/// A run that holds its own provider describes with that one, or with none, whatever is
+/// registered in the process.
+#[tokio::test]
+#[serial_test::serial(docs_global_state)]
+async fn a_run_describes_an_image_with_its_own_vlm_provider_only() {
+    reset_multimodal_test_providers();
+    crate::ocr::provider::set_provider(Box::new(MockOcrProvider { text: "OCR text" }));
+    crate::vlm::set_provider(Box::new(MockVlmProvider {
+        description: "by the registered provider",
+    }));
+    let mut policy = archon_policy::EffectivePolicy::default();
+    policy.docs.vlm.enabled = true;
+    policy.docs.vlm.mode = "local".into();
+    policy.docs.vlm.provider = "ollama".into();
+    policy.workers.vlm = "allow-local".into();
+    let own = crate::vlm::RegisteredVlmProvider::new(
+        crate::vlm::VlmProviderMetadata::new("run", "mock-vlm", 0.0),
+        Box::new(MockVlmProvider {
+            description: "by the run's provider",
+        }),
+    );
+    let db = test_db();
+    let dir = tempfile::tempdir().unwrap();
+    for (own, want) in [(Some(own), Some("by the run's provider")), (None, None)] {
+        let file_path = dir.path().join(format!("{}.png", want.is_some()));
+        fs::write(&file_path, format!("PNG {want:?}")).unwrap();
+        let run = crate::vlm::RunProvider::new(own);
+        let ingest = ingest_file_with_policy(&db, &file_path, &policy);
+        let r = crate::vlm::in_run(Some(run), ingest).await.unwrap();
+        let described = store::list_image_descriptions_for_doc(&db, &r.document_id).unwrap();
+        let described: Vec<_> = described.iter().map(|d| d.description.as_str()).collect();
+        assert_eq!(described, want.into_iter().collect::<Vec<_>>(), "{r:?}");
+    }
+    reset_multimodal_test_providers();
+}

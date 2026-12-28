@@ -42,6 +42,7 @@ const DOCS_SUBCOMMANDS: &[&str] = &[
     "model-status",
     "verify-quote",
     "verify-integrity",
+    "doctor",
 ];
 
 pub(crate) struct DocsViewHandler;
@@ -79,7 +80,8 @@ impl CommandHandler for DocsViewHandler {
             "ingest" | "reprocess" | "delete" | "search" | "search-images" | "compile"
             | "answer" | "export" | "index" | "index-retry-failed" | "index-pause"
             | "index-resume" | "index-cancel" | "index-daemon" | "vector-status"
-            | "vector-migrate" | "vector-compact" | "verify-quote" | "verify-integrity" => {
+            | "vector-migrate" | "vector-compact" | "verify-quote" | "verify-integrity"
+            | "doctor" => {
                 crate::command::cli_mirror::spawn_cli_mirror(ctx, "docs", args)
             }
             "index-status" => emit_docs_db(ctx, render_docs_index_status),

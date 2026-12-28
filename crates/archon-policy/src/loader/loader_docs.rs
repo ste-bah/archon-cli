@@ -71,6 +71,15 @@ struct RawPdfPolicy {
     marker_url: Option<String>,
     scan_detector: Option<String>,
     figure_region_vlm: Option<bool>,
+    // The native-extractor keys. Every key of `[policy.docs.pdf]` must be listed here: a key
+    // missing from this struct has no effect, and its user is warned that it is not read.
+    use_pdf_native_extractor: Option<bool>,
+    pdf_native_script: Option<String>,
+    pdf_native_python: Option<String>,
+    prefer_marker_for_born_digital: Option<bool>,
+    // Typed, so a misspelt or differently cased engine fails the load with the allowed values
+    // named instead of silently keeping the default engine.
+    pdf_native_engine: Option<PdfNativeEngine>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -80,12 +89,33 @@ struct RawRetrievalPolicy {
 }
 
 impl RawDocsPolicy {
+    pub(super) fn names_pdf_engine(&self) -> bool {
+        let pdf = self.pdf.as_ref();
+        pdf.is_some_and(|pdf| pdf.pdf_native_engine.is_some())
+    }
+
+    /// The settings that name a program, for `programs.rs`: the interpreter and the script of the
+    /// native extractor, then those of Marker.
+    pub(super) fn programs_mut(&mut self) -> Option<[&mut Option<String>; 4]> {
+        let pdf = self.pdf.as_mut()?;
+        Some([
+            &mut pdf.pdf_native_python,
+            &mut pdf.pdf_native_script,
+            &mut pdf.marker_python,
+            &mut pdf.marker_sidecar,
+        ])
+    }
+
+    /// What a project folder that is not approved may not set: the VLM provider, Marker, and the
+    /// interpreter and script of the native extractor.
     pub(super) fn restrict_workspace(&mut self) {
         self.vlm = None;
         if let Some(pdf) = &mut self.pdf {
             pdf.marker_python = None;
             pdf.marker_sidecar = None;
             pdf.marker_url = None;
+            pdf.pdf_native_python = None;
+            pdf.pdf_native_script = None;
         }
     }
 }
@@ -244,6 +274,21 @@ fn apply_pdf(policy: &mut PdfPolicy, raw: RawPdfPolicy) {
     if let Some(value) = raw.figure_region_vlm {
         policy.figure_region_vlm = value;
     }
+    if let Some(value) = raw.use_pdf_native_extractor {
+        policy.use_pdf_native_extractor = value;
+    }
+    if raw.pdf_native_script.is_some() {
+        policy.pdf_native_script = raw.pdf_native_script;
+    }
+    if raw.pdf_native_python.is_some() {
+        policy.pdf_native_python = raw.pdf_native_python;
+    }
+    if let Some(value) = raw.prefer_marker_for_born_digital {
+        policy.prefer_marker_for_born_digital = value;
+    }
+    if let Some(value) = raw.pdf_native_engine {
+        policy.pdf_native_engine = value;
+    }
 }
 
 fn apply_retrieval(policy: &mut RetrievalPolicy, raw: RawRetrievalPolicy) {
@@ -260,6 +305,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pdf_native_engine_is_applied_and_validated() {
+        let raw: RawPdfPolicy =
+            toml::from_str("pdf_native_engine = \"pymupdf\"").expect("pymupdf parses");
+        let mut pdf = PdfPolicy::default();
+        assert_eq!(pdf.pdf_native_engine, PdfNativeEngine::Tsv, "default: tsv");
+        apply_pdf(&mut pdf, raw);
+        assert_eq!(pdf.pdf_native_engine, PdfNativeEngine::Pymupdf);
+        assert_eq!(pdf.pdf_native_engine.as_str(), "pymupdf");
+        let raw: RawPdfPolicy =
+            toml::from_str("pdf_native_engine = \"hybrid\"").expect("hybrid parses");
+        apply_pdf(&mut pdf, raw);
+        assert_eq!(pdf.pdf_native_engine, PdfNativeEngine::Hybrid);
+        apply_pdf(&mut pdf, RawPdfPolicy::default());
+        assert_eq!(
+            pdf.pdf_native_engine,
+            PdfNativeEngine::Hybrid,
+            "a raw policy without the key leaves the engine as it was"
+        );
+        let raw: RawPdfPolicy = toml::from_str("pdf_native_engine = \"tsv\"").expect("tsv parses");
+        apply_pdf(&mut pdf, raw);
+        assert_eq!(pdf.pdf_native_engine.as_str(), "tsv");
+        for bad in ["PyMuPDF", "Hybrid", "fitz", "", "marker"] {
+            let r: std::result::Result<RawPdfPolicy, _> =
+                toml::from_str(&format!("pdf_native_engine = \"{bad}\""));
+            assert!(r.is_err(), "pdf_native_engine = {bad:?} must fail the load");
+        }
+    }
+
+    #[test]
     fn scan_detector_coverage_is_applied() {
         let mut pdf = PdfPolicy::default();
         assert_eq!(pdf.scan_detector, "union", "default guard");
@@ -271,6 +345,47 @@ mod tests {
             },
         );
         assert_eq!(pdf.scan_detector, "coverage");
+    }
+
+    #[test]
+    fn prefer_marker_and_native_keys_flow_through_raw_pdf() {
+        let mut pdf = PdfPolicy::default();
+        assert!(!pdf.prefer_marker_for_born_digital, "default guard");
+        assert!(pdf.use_pdf_native_extractor, "default guard");
+        apply_pdf(
+            &mut pdf,
+            RawPdfPolicy {
+                prefer_marker_for_born_digital: Some(true),
+                use_pdf_native_extractor: Some(false),
+                pdf_native_python: Some("/opt/py/bin/python3".to_string()),
+                pdf_native_script: Some("scripts/native_sidecar.py".to_string()),
+                ..Default::default()
+            },
+        );
+        assert!(pdf.prefer_marker_for_born_digital);
+        assert!(!pdf.use_pdf_native_extractor);
+        assert_eq!(
+            pdf.pdf_native_python.as_deref(),
+            Some("/opt/py/bin/python3")
+        );
+        assert_eq!(
+            pdf.pdf_native_script.as_deref(),
+            Some("scripts/native_sidecar.py")
+        );
+    }
+
+    #[test]
+    fn native_keys_from_toml_flow_through_raw_docs() {
+        let raw: RawDocsPolicy = toml::from_str(
+            "[pdf]\nuse_pdf_native_extractor = false\npdf_native_engine = \"tsv\"\n\
+             prefer_marker_for_born_digital = true\n",
+        )
+        .expect("parse");
+        let mut docs = DocsPolicy::default();
+        apply_docs(&mut docs, raw);
+        assert!(!docs.pdf.use_pdf_native_extractor);
+        assert_eq!(docs.pdf.pdf_native_engine, PdfNativeEngine::Tsv);
+        assert!(docs.pdf.prefer_marker_for_born_digital);
     }
 
     #[test]

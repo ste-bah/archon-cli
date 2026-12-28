@@ -12,7 +12,7 @@ use crate::models::ChunkArtifact;
 use crate::retrieval_exact::{
     ExactFallback, exact_search, expanded_top_k, relaxed_exact_search, score_exact_for_candidates,
 };
-use crate::retrieval_query::safe_fts_query;
+use crate::retrieval_query::{fold_ignorable, safe_fts_query};
 use crate::retrieval_semantic::semantic_search_with_norm;
 use crate::store;
 
@@ -146,18 +146,27 @@ pub fn search_with_mode(
         return empty_or_failed_result(db, query, mode, total_chunks);
     }
 
+    // A query pasted from a PDF may carry the zero-width characters too; every mode
+    // matches without them, and the results still report the query as typed.
+    let matched_query = fold_ignorable(query);
     let mut warnings = Vec::new();
     let mut query_embedding_norm = None;
     let results = match mode {
-        SearchMode::Exact => exact_search(db, query, top_k, total_chunks, ExactFallback::Strict)?,
+        SearchMode::Exact => exact_search(
+            db,
+            &matched_query,
+            top_k,
+            total_chunks,
+            ExactFallback::Strict,
+        )?,
         SearchMode::Semantic => {
-            let semantic = semantic_search_with_norm(db, query, top_k)?;
+            let semantic = semantic_search_with_norm(db, &matched_query, top_k)?;
             query_embedding_norm = Some(semantic.query_embedding_norm);
             semantic.results
         }
         SearchMode::Hybrid => hybrid_search(
             db,
-            query,
+            &matched_query,
             top_k,
             weights,
             total,
@@ -326,7 +335,7 @@ fn is_definition_query(query: &str) -> bool {
 }
 
 fn matched_term_count(content: &str, terms: &[String]) -> usize {
-    let lower = content.to_lowercase();
+    let lower = fold_ignorable(content).to_lowercase();
     terms
         .iter()
         .filter(|term| lower.contains(term.as_str()))
@@ -350,6 +359,13 @@ fn semantic_or_warning(
             warnings.push(format!(
                 "semantic retrieval skipped: no embedding provider configured ({message})"
             ));
+            Ok(None)
+        }
+        // A store whose vectors another provider made, or one with no vectors
+        // at all, is a reason to skip the semantic part, not to fail the whole
+        // search: the word results still answer.
+        Err(error) if error.is_about_the_vectors() => {
+            warnings.push(format!("semantic retrieval skipped: {error}"));
             Ok(None)
         }
         Err(e) => Err(e),

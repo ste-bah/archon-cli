@@ -38,6 +38,9 @@ pub(crate) async fn enrich_pdf_images(
     let total = images.len();
     // Image-OCR + VLM-description chunks, returned so the caller can fold them into chunks_root.
     let mut collected: Vec<ChunkArtifact> = Vec::new();
+    if images.is_empty() {
+        return Ok(collected); // nothing to enrich, and no line about it
+    }
     emit_pdf_progress(format!(
         "PDF image enrichment: doc={document_id} images={total} ocr=enabled vlm={} provider={} workers={}",
         policy.docs.pdf.vlm_per_page_image,
@@ -138,7 +141,7 @@ pub(crate) async fn enrich_pdf_images(
             let doc = document_id.to_string();
             // On timeout, `process_image` never returns — hand the work back so the caller can
             // synthesize a per-image skip (JoinSet gives no task identity at join time).
-            tasks.spawn(async move {
+            let image_task = async move {
                 let work = item.clone();
                 match tokio::time::timeout(per_image_timeout(), process_image(doc, item, policy))
                     .await
@@ -146,7 +149,8 @@ pub(crate) async fn enrich_pdf_images(
                     Ok(result) => Ok(result),
                     Err(_elapsed) => Err(work),
                 }
-            });
+            };
+            tasks.spawn(crate::vlm::in_run(crate::vlm::run_provider(), image_task));
             next += 1;
         }
         let Some(joined) = tasks.join_next().await else {
@@ -217,7 +221,10 @@ struct ImageResult {
 }
 
 enum OcrImageResult {
-    Text(String),
+    Text {
+        text: String,
+        quality: Option<crate::ocr::provider::OcrQualityMeta>,
+    },
     NoText,
     Failed(String),
 }
@@ -237,7 +244,7 @@ async fn process_image(
         "",
     );
     let ocr = match extract_image_ocr_text(&work.image).await {
-        Ok(Some(text)) => OcrImageResult::Text(text),
+        Ok(Some((text, quality))) => OcrImageResult::Text { text, quality },
         Ok(None) => OcrImageResult::NoText,
         Err(error) => OcrImageResult::Failed(error.to_string()),
     };
@@ -264,7 +271,9 @@ async fn process_image(
 mod persist;
 use persist::{emit_vlm_skip, persist_image_result};
 
-async fn extract_image_ocr_text(image: &PdfImage) -> Result<Option<String>, DocsError> {
+async fn extract_image_ocr_text(
+    image: &PdfImage,
+) -> Result<Option<(String, Option<crate::ocr::provider::OcrQualityMeta>)>, DocsError> {
     let ext = match image.mime {
         "image/jpeg" => "jpg",
         _ => "png",
@@ -290,7 +299,7 @@ async fn extract_image_ocr_text(image: &PdfImage) -> Result<Option<String>, Docs
         if ocr.full_text.trim().is_empty() {
             None
         } else {
-            Some(ocr.full_text)
+            Some((ocr.full_text, ocr.quality))
         }
     })
 }

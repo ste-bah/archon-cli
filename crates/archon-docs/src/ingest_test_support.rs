@@ -20,14 +20,7 @@ pub(super) fn png_bytes(width: u32, height: u32, payload_len: usize) -> Vec<u8> 
 }
 
 #[cfg(unix)]
-pub(super) fn write_executable(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::write(path, body).unwrap();
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(path, perms).unwrap();
-}
+pub(super) use crate::test_exec::write_executable;
 
 #[cfg(unix)]
 pub(super) fn set_pdf_command_env(pdftotext: &Path, pdfimages: &Path, pdftoppm: &Path) {
@@ -85,6 +78,7 @@ impl OcrProvider for MockOcrProvider {
                 char_end: self.text.len(),
             }],
             processing_duration_ms: 7,
+            quality: None,
         })
     }
 

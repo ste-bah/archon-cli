@@ -94,7 +94,7 @@ fn print_configured_status(
         Ok(count) => println!("Cozo vectors:  {} legacy indexed", count),
         Err(e) => println!("Vectors:       unable to query — {}", e),
     }
-    print_vector_store_status(provider);
+    print_vector_store_status(db, provider);
     match archon_docs::store::count_pending_chunks(db) {
         Ok(count) => println!("Pending:       {} chunks", count),
         Err(e) => println!("Pending:       unable to query — {}", e),
@@ -121,8 +121,8 @@ fn print_configured_status(
     println!("pdfimages:     {}", pdfimages_status());
 }
 
-fn print_vector_store_status(provider: &dyn LocalEmbeddingProvider) {
-    match archon_docs::vector_store::DocVectorStore::acquire_default() {
+fn print_vector_store_status(db: &DbInstance, provider: &dyn LocalEmbeddingProvider) {
+    match archon_docs::vector_store::DocVectorStore::acquire_for_db(db) {
         Ok(store) => {
             match store.stats(Some(provider.backend_name())) {
                 Ok(stats) => println!(
@@ -163,10 +163,13 @@ fn print_missing_status(init_elapsed: std::time::Duration) {
 }
 
 fn print_vlm_status() {
-    match std::env::current_dir()
+    let load = std::env::current_dir()
         .map_err(anyhow::Error::from)
-        .and_then(|cwd| archon_policy::load_policy_for_workspace(&cwd).map_err(anyhow::Error::from))
-    {
+        .and_then(|cwd| {
+            archon_policy::load_policy_for_workspace(&cwd)
+                .map_err(|e| anyhow::anyhow!(e.refusal(&cwd)))
+        });
+    match load {
         Ok(load) => {
             let decision = load.policy.docs_vlm_decision();
             let (provider, model) = vlm_factory::default_provider_summary(&load.policy);
@@ -188,7 +191,7 @@ fn print_vlm_status() {
             );
             println!("VLM provider:  {}", render_vlm_report(report));
         }
-        Err(e) => println!("VLM policy:    unable to load policy — {e}"),
+        Err(e) => println!("VLM policy:    {e}"),
     }
 }
 

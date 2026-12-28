@@ -1,5 +1,3 @@
-use std::io::Write;
-
 use crate::pdf::{PdfImage, PdfImageOrigin};
 
 pub(crate) fn emit_pdf_image_progress(
@@ -31,9 +29,9 @@ pub(crate) fn emit_pdf_image_progress(
 
 pub(crate) fn emit_pdf_progress(message: String) {
     tracing::info!(message = %message, "PDF image progress");
-    let mut stderr = std::io::stderr().lock();
-    let _ = writeln!(stderr, "{message}");
-    let _ = stderr.flush();
+    // through the print macro, which the test harness captures; it does not capture what is written to the
+    // stream itself
+    eprintln!("{message}");
 }
 
 fn pdf_image_origin_label(origin: &PdfImageOrigin) -> &'static str {

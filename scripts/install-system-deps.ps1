@@ -2,7 +2,8 @@
 #
 # The PowerShell counterpart to install-system-deps.sh, which is POSIX-only and
 # exits 1 on Windows. Installs build deps, Strawberry Perl (required - see
-# below), poppler PDF utilities (`pdftotext`, `pdfimages`, `pdftoppm`),
+# below), poppler PDF utilities (`pdftotext`, `pdfimages`, `pdftoppm`) and
+# Python 3 (the default PDF text engine runs on its standard library),
 # Tesseract OCR, and video ingest helpers (`ffmpeg`, `ffprobe`, `yt-dlp`).
 #
 # Does NOT install whisper.cpp builds, Python RapidOCR/OpenCV packages, model
@@ -16,6 +17,23 @@
 #   scripts\install-system-deps.ps1 -WithTradingTools
 #   scripts\install-system-deps.ps1 -WithOcr        # RapidOCR image OCR
 #   scripts\install-system-deps.ps1 -WithJava       # JDK, Gradle, Maven
+#   scripts\install-system-deps.ps1 -WithPdfNative  # optional PDF engine, AGPL-3.0 packages (see below)
+#   scripts\install-system-deps.ps1 -Check -WithPdfNative  # also fail on a missing venv
+#
+# -WithPdfNative is for the optional `hybrid` engine of the native PDF sidecar,
+# which finds more tables, and figures and font sizes. It creates the venv
+# .archon\venv-native in your profile folder (%USERPROFILE%), one for every
+# workspace; ARCHON_PDF_NATIVE_VENV names another directory. It
+# installs PyMuPDF, pymupdf-layout, pymupdf4llm and onnxruntime
+# into it from PyPI. LICENCE: PyMuPDF, pymupdf-layout and pymupdf4llm are
+# AGPL-3.0 (or commercial, from their maker); you install them, archon does not
+# ship them, and nothing installs them without this option. Then set
+# pdf_native_engine = "hybrid" under [policy.docs.pdf]. archon finds the venv's
+# Scripts\python.exe by itself, after pdf_native_python in your own policy and
+# ARCHON_PDF_NATIVE_PYTHON. A venv in the .archon of a project folder is not
+# used. The default engine, `tsv`, needs none of this.
+# Plain -Check reports the venv; -Check -WithPdfNative also fails (exit 2) when
+# it or a package is missing.
 #
 # Exit codes (matching install-system-deps.sh):
 #   0   success, or all deps present in -Check mode
@@ -30,7 +48,8 @@ param(
     [switch]$WithDocker,
     [switch]$WithTradingTools,
     [switch]$WithOcr,
-    [switch]$WithJava
+    [switch]$WithJava,
+    [switch]$WithPdfNative
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +80,8 @@ $Packages = [ordered]@{
     'Microsoft.VisualStudio.2022.BuildTools' = @()   # no binary on PATH to probe
     'StrawberryPerl.StrawberryPerl'          = @('perl')
     'oschwartz10612.Poppler'                 = @('pdftotext', 'pdfimages', 'pdftoppm')
+    # Runs the default PDF text engine; the -With options below build their venvs from it.
+    'Python.Python.3.12'                     = @('python')
     'UB-Mannheim.TesseractOCR'               = @('tesseract')
     'Gyan.FFmpeg'                            = @('ffmpeg', 'ffprobe')
     'yt-dlp.yt-dlp'                          = @('yt-dlp')
@@ -87,12 +108,7 @@ $PackageArgs = @{
 }
 
 if ($WithDocker)        { $Packages['Docker.DockerDesktop'] = @('docker') }
-if ($WithTradingTools)  {
-    $Packages['OpenJS.NodeJS']       = @('node', 'npm')
-    $Packages['Python.Python.3.12']  = @('python')
-}
-# RapidOCR needs an interpreter to build its virtualenv from.
-if ($WithOcr) { $Packages['Python.Python.3.12'] = @('python') }
+if ($WithTradingTools)  { $Packages['OpenJS.NodeJS'] = @('node', 'npm') }
 # Java toolchain. `javac` as well as `java` is probed deliberately: a JRE
 # satisfies `java` and cannot compile anything, which is the failure this
 # would otherwise hide until the first build.
@@ -118,13 +134,13 @@ if ($WithJava) {
 #   pdftotext  - text-layer extraction
 #   pdfimages  - embedded image extraction
 #   pdftoppm   - page-render fallback for scanned PDFs
+# python runs the default PDF text engine.
 $RequiredBinaries = @(
-    'cargo', 'git', 'pdftotext', 'pdfimages', 'pdftoppm',
+    'cargo', 'git', 'pdftotext', 'pdfimages', 'pdftoppm', 'python',
     'tesseract', 'ffmpeg', 'ffprobe', 'yt-dlp'
 )
 if ($WithDocker)       { $RequiredBinaries += 'docker' }
-if ($WithTradingTools) { $RequiredBinaries += @('node', 'npm', 'python') }
-if ($WithOcr -and -not $WithTradingTools) { $RequiredBinaries += 'python' }
+if ($WithTradingTools) { $RequiredBinaries += @('node', 'npm') }
 if ($WithJava)         { $RequiredBinaries += @('java', 'javac', 'gradle', 'mvn') }
 
 # Whether the Perl on PATH can actually configure vendored OpenSSL.
@@ -321,12 +337,65 @@ function Write-PerlRemedy {
 }
 
 # ---------------------------------------------------------------------------
+# The native PDF sidecar's venv (-WithPdfNative). The modules are the ones the
+# sidecar's `hybrid` engine looks up (ENGINE_MODULES in
+# scripts/archon_pdf_native/mupdf_layout.py); the pip names are for the messages. What
+# is installed, and in which version, is in scripts/pdf-native-requirements.txt.
+# ---------------------------------------------------------------------------
+$PdfNativeVenv = if ($env:ARCHON_PDF_NATIVE_VENV) { $env:ARCHON_PDF_NATIVE_VENV } else { Join-Path $env:USERPROFILE '.archon\venv-native' }
+$PdfNativePython = Join-Path $PdfNativeVenv 'Scripts\python.exe'
+$PdfNativeRequirements = Join-Path $PSScriptRoot 'pdf-native-requirements.txt'
+$PdfNativePip = @('pymupdf', 'pymupdf-layout', 'pymupdf4llm', 'onnxruntime')
+
+# The place of the venv in earlier versions: the folder the script was started
+# in. Nothing runs it; the note says where the packages belong now.
+function Write-WorkspaceVenvNote {
+    $old = Join-Path (Get-Location).ProviderPath '.archon\venv-native'
+    if ((Test-Path -LiteralPath (Join-Path $old 'Scripts\python.exe')) -and ($old -ne $PdfNativeVenv)) {
+        Write-Host "install-system-deps.ps1: note - $old is not used: archon runs no program of a project folder. The venv for every workspace is $PdfNativeVenv; to create it: scripts\install-system-deps.ps1 -WithPdfNative. If the old one is yours, you can delete it after that." -ForegroundColor Yellow
+    }
+}
+
+# The pip names of the packages the venv's interpreter cannot import (all of
+# them when the interpreter is not there); empty when all are.
+function Get-PdfNativeMissing {
+    if (-not (Test-Path $PdfNativePython)) { return $PdfNativePip }
+    $probe = @'
+from importlib.util import find_spec
+names = {"pymupdf": "pymupdf", "pymupdf.layout": "pymupdf-layout",
+         "pymupdf4llm": "pymupdf4llm", "onnxruntime": "onnxruntime"}
+missing = []
+for module, pip_name in names.items():
+    try:
+        found = find_spec(module) is not None
+    except (ImportError, ValueError):
+        found = False
+    if not found:
+        missing.append(pip_name)
+print(" ".join(missing))
+'@
+    $out = & $PdfNativePython -c $probe
+    if ($LASTEXITCODE -ne 0) { return $PdfNativePip }
+    return @("$out".Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries))
+}
+
+# ---------------------------------------------------------------------------
 # -Check: verify only, change nothing
 # ---------------------------------------------------------------------------
 if ($Check) {
     $missing = @()
     foreach ($bin in $RequiredBinaries) {
         if (-not (Get-Command $bin -ErrorAction SilentlyContinue)) { $missing += $bin }
+    }
+
+    Write-WorkspaceVenvNote
+    $pdfNativeMissing = @(Get-PdfNativeMissing)
+    if ($pdfNativeMissing.Count -eq 0) {
+        Write-Host "install-system-deps.ps1: pdf-native venv ok: $PdfNativeVenv ($($PdfNativePip -join ', '))"
+    } elseif ($WithPdfNative) {
+        $missing += @($pdfNativeMissing | ForEach-Object { "pdf-native:$_" })
+    } else {
+        Write-Host "install-system-deps.ps1: note - the pdf-native venv at $PdfNativeVenv lacks: $($pdfNativeMissing -join ', '); only the optional PDF engine, pdf_native_engine = `"hybrid`", needs them (packages under the AGPL-3.0). To install them: scripts\install-system-deps.ps1 -WithPdfNative" -ForegroundColor Yellow
     }
 
     $perl = Test-BuildPerl
@@ -336,7 +405,11 @@ if ($Check) {
         Write-Host "install-system-deps.ps1: missing: $($missing -join ', ')" -ForegroundColor Red
         if (-not $perl.Ok) { Write-PerlRemedy -FoundAt $perl.Path }
         Write-Host ''
-        Write-Host '  Run: scripts\install-system-deps.ps1'
+        if ($WithPdfNative) {
+            Write-Host '  Run: scripts\install-system-deps.ps1 -WithPdfNative'
+        } else {
+            Write-Host '  Run: scripts\install-system-deps.ps1'
+        }
         exit 2
     }
 
@@ -352,7 +425,7 @@ if ($Check) {
 # Install
 # ---------------------------------------------------------------------------
 Write-Host 'install-system-deps.ps1: installing Windows build and ingest dependencies'
-Write-Host "install-system-deps.ps1: docker=$WithDocker trading-tools=$WithTradingTools ocr=$WithOcr java=$WithJava"
+Write-Host "install-system-deps.ps1: docker=$WithDocker trading-tools=$WithTradingTools ocr=$WithOcr java=$WithJava pdf-native=$WithPdfNative"
 Write-Host ''
 
 $failed = @()
@@ -440,6 +513,36 @@ if ($WithOcr) {
 }
 
 # ---------------------------------------------------------------------------
+# The native PDF sidecar's virtualenv (-WithPdfNative)
+# ---------------------------------------------------------------------------
+if ($WithPdfNative) {
+    Write-Host ''
+    Write-WorkspaceVenvNote
+    Write-Host "install-system-deps.ps1: setting up the pdf-native virtualenv at $PdfNativeVenv"
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) {
+        Write-Host '  FAILED: python not on PATH yet - open a new shell and re-run with -WithPdfNative' -ForegroundColor Red
+        exit 2
+    }
+    if (Test-Path $PdfNativePython) {
+        Write-Host "  present: $PdfNativeVenv"
+    } else {
+        Write-Host "+ python -m venv $PdfNativeVenv"
+        & $py.Source -m venv $PdfNativeVenv
+    }
+    if (-not (Test-Path $PdfNativePython)) {
+        Write-Host "  FAILED: could not create $PdfNativeVenv" -ForegroundColor Red
+        exit 2
+    }
+    Write-Host '  PyMuPDF, pymupdf-layout and pymupdf4llm are AGPL-3.0 (or commercial); you install'
+    Write-Host "  them from PyPI into $PdfNativeVenv, archon does not vendor them."
+    Write-Host "+ $PdfNativePython -m pip install --upgrade pip"
+    & $PdfNativePython -m pip install --upgrade pip
+    Write-Host "+ $PdfNativePython -m pip install -r $PdfNativeRequirements"
+    & $PdfNativePython -m pip install -r $PdfNativeRequirements
+}
+
+# ---------------------------------------------------------------------------
 # Post-install verification
 # ---------------------------------------------------------------------------
 Write-Host ''
@@ -467,6 +570,15 @@ if ($WithOcr) {
         Write-Host "  ok: rapidocr  ($MarkerVenv)"
     } else {
         Write-Host "  MISSING: rapidocr venv at $MarkerVenv (post-install check failed)" -ForegroundColor Yellow
+    }
+}
+
+if ($WithPdfNative) {
+    $pdfNativeMissing = @(Get-PdfNativeMissing)
+    if ($pdfNativeMissing.Count -eq 0) {
+        Write-Host "  ok: pdf-native venv  (${PdfNativeVenv}: $($PdfNativePip -join ', '))"
+    } else {
+        Write-Host "  MISSING: pdf-native venv at $PdfNativeVenv lacks $($pdfNativeMissing -join ', ') (post-install check failed)" -ForegroundColor Yellow
     }
 }
 

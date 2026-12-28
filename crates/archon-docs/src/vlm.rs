@@ -143,7 +143,46 @@ pub async fn clear_provider_blocking_safe() {
     }
 }
 
+/// The VLM provider of one ingest run, or none. A run held in [`in_run`] describes its images with
+/// this one only, whatever another run registers or clears in the process meanwhile.
+#[derive(Clone)]
+pub struct RunProvider(Option<Arc<RegisteredVlmProvider>>);
+
+impl RunProvider {
+    pub fn new(provider: Option<RegisteredVlmProvider>) -> Self {
+        Self(provider.map(Arc::new))
+    }
+}
+
+tokio::task_local! {
+    static RUN_PROVIDER: RunProvider;
+}
+
+/// Runs `work` with `run` as its VLM provider; with `None`, `work` uses the registered one.
+pub async fn in_run<F: std::future::Future>(run: Option<RunProvider>, work: F) -> F::Output {
+    match run {
+        Some(run) => RUN_PROVIDER.scope(run, work).await,
+        None => work.await,
+    }
+}
+
+/// The provider [`in_run`] set for the current task. A task or thread started from here does not
+/// inherit it: read it before the start and hand it over.
+pub(crate) fn run_provider() -> Option<RunProvider> {
+    RUN_PROVIDER.try_with(Clone::clone).ok()
+}
+
 pub fn describe_registered_image(
+    policy: &archon_policy::EffectivePolicy,
+    image_bytes: &[u8],
+    prompt: Option<&str>,
+) -> Result<VlmDescriptionOutcome, DocsError> {
+    describe_image_in_run(None, policy, image_bytes, prompt)
+}
+
+/// [`describe_registered_image`] with the run's provider when there is a run.
+pub(crate) fn describe_image_in_run(
+    run: Option<RunProvider>,
     policy: &archon_policy::EffectivePolicy,
     image_bytes: &[u8],
     prompt: Option<&str>,
@@ -152,7 +191,11 @@ pub fn describe_registered_image(
     if !decision.allowed {
         return Ok(VlmDescriptionOutcome::Disabled(decision.reason));
     }
-    let Some(registered) = get_registered_provider() else {
+    let registered = match run {
+        Some(run) => run.0,
+        None => get_registered_provider(),
+    };
+    let Some(registered) = registered else {
         return Ok(VlmDescriptionOutcome::NoProvider);
     };
     let started = std::time::Instant::now();
@@ -257,6 +300,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial(docs_global_state)]
     async fn blocking_safe_clear_removes_registered_provider() {
         clear_provider();
         set_provider(Box::new(MockVlm));

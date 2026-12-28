@@ -18,6 +18,9 @@ pub(crate) async fn handle_web_command(
     env_vars: &ArchonEnvVars,
     resolved_flags: &archon_core::cli_flags::ResolvedFlags,
 ) -> anyhow::Result<()> {
+    // First of all: without its policy the dashboard does not know what it may do, so it does not
+    // start.
+    let policy = web_policy_summary()?;
     // CLI args override config-file values; config.web provides defaults.
     let effective_port = port.unwrap_or(config.web.port);
     let effective_bind = bind_address.unwrap_or_else(|| config.web.bind_address.clone());
@@ -44,7 +47,6 @@ pub(crate) async fn handle_web_command(
         max_body_bytes: config.web.max_body_bytes,
     };
 
-    let policy = web_policy_summary();
     let shutdown_signal = register_web_shutdown_signal()?;
     let paths = WebRuntimePaths::from_overrides(
         config.memory.db_path.as_deref(),
@@ -168,12 +170,11 @@ fn register_web_shutdown_signal()
         }))
     }
 }
-fn web_policy_summary() -> EffectivePolicySummary {
-    let policy = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| archon_policy::load_effective_policy(&cwd).ok())
-        .unwrap_or_default();
-    EffectivePolicySummary {
+fn web_policy_summary() -> anyhow::Result<EffectivePolicySummary> {
+    let cwd = std::env::current_dir()?;
+    let policy =
+        archon_policy::load_effective_policy(&cwd).map_err(|e| anyhow::anyhow!(e.refusal(&cwd)))?;
+    Ok(EffectivePolicySummary {
         web: WebPolicySummary {
             allow_mutating_actions: policy.web.allow_mutating_actions,
             allow_file_uploads: policy.web.allow_file_uploads,
@@ -199,7 +200,7 @@ fn web_policy_summary() -> EffectivePolicySummary {
             "corpus filesystem open".to_string(),
             "behaviour proposal approval".to_string(),
         ],
-    }
+    })
 }
 
 #[cfg(test)]

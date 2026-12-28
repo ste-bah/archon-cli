@@ -226,7 +226,8 @@ dedupe_threshold = 0.94
 
 [policy.video.acquire]
 browser_profile = "default"
-external_downloader_bin = "yt-dlp"
+# external_downloader_bin is not read from a project's policy: it names a program. Archon runs the
+# yt-dlp on the PATH; another one is named in ~/.archon/policy.toml or with ARCHON_YTDLP_BIN.
 po_token_provider = ""
 
 [policy.video.asr]

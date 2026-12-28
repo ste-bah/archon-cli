@@ -195,6 +195,10 @@ pub enum DocsAction {
     VerifyQuote(DocsVerifyQuoteArgs),
     /// Verify chunk-integrity (chunks_root) for one document or all documents
     VerifyIntegrity(DocsVerifyIntegrityArgs),
+    /// Report what the native PDF route needs (poppler, the Python interpreter, the sidecar
+    /// script, and the Python packages when the policy turns on the hybrid engine), each as found
+    /// or missing; fails naming the install step
+    Doctor,
 }
 
 #[derive(Subcommand, Debug, Clone)]

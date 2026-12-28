@@ -14,6 +14,7 @@ use archon_docs::store;
 use archon_docs::vlm::factory::{self as vlm_factory, VlmProviderInitStatus};
 
 mod dispatch;
+mod doctor;
 pub use dispatch::handle_docs_command;
 
 fn docs_db_path() -> PathBuf {

@@ -17,6 +17,11 @@ pub(crate) async fn handle_index(
     limit: Option<usize>,
     db: Arc<DbInstance>,
 ) -> Result<()> {
+    crate::command::docs_vector::print_left_behind_vectors(&db);
+    // A run over all chunks is what the second note asks for.
+    if !(all && document.is_none() && limit.is_none()) {
+        crate::command::docs_vector::print_missing_vectors(&db);
+    }
     println!("Counting index candidates...");
     flush_stdout();
     let options = IndexOptions {

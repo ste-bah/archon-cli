@@ -600,6 +600,7 @@ dependencies = [
  "archon-policy",
  "archon-provenance",
  "archon-shell",
+ "archon-test-support",
  "async-trait",
  "base64 0.22.1",
  "blake3",
@@ -608,9 +609,11 @@ dependencies = [
  "cozo-ce",
  "dirs",
  "fastembed",
+ "fd-lock",
  "hex",
  "hnsw_rs",
  "image",
+ "libc",
  "lopdf",
  "ndarray 0.16.1",
  "reqwest 0.12.28",
@@ -976,6 +979,7 @@ dependencies = [
  "thiserror 2.0.18",
  "toml",
  "toml_edit 0.22.27",
+ "tracing",
 ]
 
 [[package]]

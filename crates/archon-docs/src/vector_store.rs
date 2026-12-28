@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -12,14 +12,21 @@ mod config;
 mod generation;
 mod helpers;
 mod hnsw_ids;
+mod left_behind;
+mod missing;
 mod persisted_hnsw;
+mod prune;
 mod search;
 // Re-exported so sibling modules keep resolving these as `super::*`.
 use helpers::*;
 #[cfg(test)]
 mod test_hooks;
 
-pub use config::default_store_dir;
+pub use config::{
+    config_root_for_db_path, default_store_dir, store_dir_for_config_root, store_dir_for_db,
+};
+pub use left_behind::{LeftBehindVectors, OldPlace, left_behind_vectors};
+pub use missing::{MissingVectors, missing_vectors};
 
 use hnsw_ids::chunk_id_for_hnsw_id;
 #[cfg(test)]
@@ -85,16 +92,30 @@ pub struct DocVectorStore {
 }
 
 impl DocVectorStore {
-    pub fn acquire_default() -> Result<std::sync::Arc<Self>> {
-        Self::acquire(default_store_dir())
-    }
-
     pub fn acquire(path: impl AsRef<Path>) -> Result<std::sync::Arc<Self>> {
         cache::acquire(path.as_ref())
     }
 
-    pub fn open_default() -> Result<Self> {
-        Self::open(default_store_dir())
+    /// The store of database `db`, resolved by [`store_dir_for_db`] and created if absent: what
+    /// every writer and reader opens. The error names the store.
+    pub fn acquire_for_db(db: &cozo::DbInstance) -> Result<std::sync::Arc<Self>> {
+        let dir = store_dir_for_db(db);
+        Self::acquire(&dir).with_context(|| format!("open vector store {}", dir.display()))
+    }
+
+    /// The store of database `db` for a command that only *removes* vectors: `Ok(None)` when it
+    /// does not exist (vectors are created by indexing, so there is nothing to remove, and a
+    /// remover must not create a store), the store when it does, and an error naming the store
+    /// when it exists — or is named by `ARCHON_DOC_VECTOR_STORE_DIR` — but cannot be opened. A
+    /// remover propagates that error rather than reporting a removal it did not make.
+    pub fn existing_for_db(db: &cozo::DbInstance) -> Result<Option<std::sync::Arc<Self>>> {
+        let dir = store_dir_for_db(db);
+        if !config::store_is_named() && !dir.exists() {
+            return Ok(None);
+        }
+        Self::acquire(&dir)
+            .map(Some)
+            .with_context(|| format!("open vector store {}", dir.display()))
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
@@ -291,6 +312,29 @@ impl DocVectorStore {
     pub fn count_vectors(&self, provider: Option<&str>) -> Result<usize> {
         validate_optional_provider(provider)?;
         self.count_prefix(&vector_prefix(provider))
+    }
+
+    /// Every provider that has vectors in this store, sorted and each once.
+    ///
+    /// Read from the id rows that sit beside the vectors, so no vector
+    /// payload is decoded and the call stays cheap on a large store.
+    pub fn providers_with_vectors(&self) -> Result<Vec<String>> {
+        let prefix = format!("{ID_PREFIX}/");
+        let mut providers = BTreeSet::new();
+        for row in self.db.prefix_iterator(prefix.as_bytes()) {
+            let (key, _) = row.context("iterate RocksDB id rows")?;
+            let Some(rest) = key.strip_prefix(prefix.as_bytes()) else {
+                break;
+            };
+            // `<provider>/<chunk id>`; a provider's name has no slash.
+            let Some(slash) = rest.iter().position(|byte| *byte == b'/') else {
+                continue;
+            };
+            let name = std::str::from_utf8(&rest[..slash])
+                .context("decode a provider name from RocksDB id rows")?;
+            providers.insert(name.to_string());
+        }
+        Ok(providers.into_iter().collect())
     }
 
     pub fn stats(&self, provider: Option<&str>) -> Result<VectorStoreStats> {

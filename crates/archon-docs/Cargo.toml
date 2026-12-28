@@ -38,9 +38,18 @@ archon-cozo = { path = "../archon-cozo" }
 archon-ingest-ext = { path = "../archon-ingest-ext" }
 archon-accel = { path = "../archon-accel" }
 tempfile.workspace = true
+fd-lock.workspace = true
+
+# The native sidecar's death signal (`prctl(PR_SET_PDEATHSIG)` in `pdf_native_source.rs`) is the
+# only use, and it is Linux-only; the Windows and macOS builds do not link libc here.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 archon-cozo = { path = "../archon-cozo", features = ["test-support"] }
+# The PDF test gate (`archon_test_support::pdf_test_gate`). archon-test-support has no path back
+# to this crate, so no cycle forms.
+archon-test-support = { path = "../archon-test-support" }
 sqlite.workspace = true
 serial_test.workspace = true
 wiremock.workspace = true

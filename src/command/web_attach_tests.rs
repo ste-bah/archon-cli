@@ -69,3 +69,26 @@ async fn starting_twice_reports_the_running_server_instead_of_binding_again() {
     assert!(error.to_string().contains(&url), "{error:#}");
     shutdown().await;
 }
+
+/// The dashboard would otherwise show and enforce the default policy, not the one of the file.
+#[serial_test::serial(attached_web)]
+#[tokio::test]
+async fn a_policy_that_does_not_load_starts_no_server() {
+    let workspace = tempfile::tempdir().expect("tempdir");
+    let folder = workspace.path().join(".archon");
+    std::fs::create_dir(&folder).expect("create folder");
+    std::fs::write(folder.join("policy.toml"), "[policy.web\n").expect("write the policy");
+    let refused = start(AttachOptions {
+        working_dir: workspace.path().to_path_buf(),
+        ..options(free_port())
+    });
+    let running = running_url();
+    shutdown().await;
+    let error = refused.expect_err("a policy that does not load starts no server");
+    let start = format!(
+        "policy failed to load for workspace {} — refusing to fall back to the default policy: ",
+        workspace.path().display()
+    );
+    assert!(error.to_string().starts_with(&start), "{error:#}");
+    assert_eq!(running, None);
+}

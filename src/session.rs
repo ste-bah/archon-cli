@@ -399,6 +399,7 @@ pub(crate) async fn run_interactive_session(
 
     let plan_mode_state = agent.plan_mode_state();
 
+    archon_policy::warn_before_screen_is_taken(&working_dir);
     interactive_ui::run(
         config,
         session_id,

@@ -10,15 +10,17 @@
 
 use cozo::DbInstance;
 
-use archon_ingest_ext::chunk::{Block, BlockType, ChunkOut, PageBoxes, chunk_blocks_default};
+use archon_ingest_ext::chunk::{
+    Block, BlockSpan, BlockType, ChunkOut, PageBoxes, chunk_blocks_default,
+};
 use archon_ingest_ext::layout;
 
 use crate::chunking::page_for_offset;
 use crate::errors::DocsError;
 use crate::hash::sha256_str;
 use crate::models::{
-    ArtifactRecord, ChunkArtifact, ChunkSpatial, Locator, LocatorKind, PageOffset,
-    ProvenanceEdgeType,
+    ArtifactRecord, ChunkArtifact, ChunkBlock, ChunkSpatial, Locator, LocatorKind, PageBreak,
+    PageOffset, ProvenanceEdgeType,
 };
 use crate::provenance::make_edge;
 use crate::store;
@@ -27,6 +29,34 @@ use crate::store;
 pub const COORD_NONE: &str = "none";
 /// Coordinate space for Marker-derived bboxes.
 pub const COORD_MARKER: &str = "marker";
+/// Coordinate space for blocks read from a born-digital PDF's native glyph positions
+/// (`archon_pdf_native_sidecar.py` — pdftotext -tsv). Same point space as COORD_MARKER
+/// (PDF points, top-left origin); kept distinct so the extraction method stays queryable
+/// from `doc_chunk_spatial.coord_space`. Spatial persistence treats it exactly like Marker.
+pub const COORD_PDF_NATIVE: &str = "pdf-native";
+
+/// On-disk tamper-evidence hash version stamped on FRESH ingests (H-5). v2 folds the
+/// per-block bbox into the spatial hash so tampering a `doc_chunk_blocks` row is detectable.
+pub(crate) const HASH_VERSION_CURRENT: u32 = 2;
+
+/// The per-block span component of the spatial hash, version-aware (H-5).
+/// - v1: `[[char_start, char_end, page], …]`
+/// - v2: `[[char_start, char_end, page, x0, y0, x1, y1], …]`
+pub(crate) fn span_json_for(
+    version: u32,
+    blocks: impl Iterator<Item = (usize, usize, u32, [f32; 4])>,
+) -> String {
+    let arr: Vec<serde_json::Value> = blocks
+        .map(|(cs, ce, page, b)| {
+            if version >= 2 {
+                serde_json::json!([cs, ce, page, b[0], b[1], b[2], b[3]])
+            } else {
+                serde_json::json!([cs, ce, page])
+            }
+        })
+        .collect();
+    serde_json::to_string(&arr).unwrap_or_else(|_| "[]".to_string())
+}
 
 /// Synthesize a `Block` stream from flat extracted text + page offsets (no Marker).
 /// Splits on blank lines (paragraphs), assigns each paragraph the page that owns its
@@ -91,14 +121,49 @@ fn map_locator_kind(k: layout::LocatorKind) -> LocatorKind {
     match k {
         layout::LocatorKind::Bekker => LocatorKind::Bekker,
         layout::LocatorKind::PageNumber => LocatorKind::PageNumber,
+        layout::LocatorKind::LineNumber => LocatorKind::LineNumber,
     }
+}
+
+fn block_type_str(t: BlockType) -> String {
+    match t {
+        BlockType::Text => "Text".into(),
+        BlockType::SectionHeader => "SectionHeader".into(),
+        BlockType::Table => "Table".into(),
+        BlockType::ListItem => "ListItem".into(),
+        BlockType::Caption => "Caption".into(),
+        BlockType::Equation => "Equation".into(),
+        BlockType::Footnote => "Footnote".into(),
+        BlockType::FrontMatter => "FrontMatter".into(),
+        BlockType::ReferenceCont => "ReferenceCont".into(),
+        BlockType::Abstract => "Abstract".into(),
+        BlockType::FigureText => "FigureText".into(),
+        // the text of a table the extraction did not take; role `table-text` in the paragraph layer
+        BlockType::TableText => "TableText".into(),
+        // the level, and a run-in heading's length, travel in the type
+        BlockType::Heading(level) => format!("Heading{level}"),
+        BlockType::RunIn(level, chars) => format!("RunIn{level}:{chars}"),
+    }
+}
+
+/// Chunk-local page-break map (P2): one `(offset_in_chunk, page)` row per page transition.
+fn page_breaks_from_blocks(blocks: &[BlockSpan]) -> Vec<(usize, u32)> {
+    let mut out: Vec<(usize, u32)> = Vec::new();
+    let mut cur: Option<u32> = None;
+    for b in blocks {
+        if cur != Some(b.page) {
+            out.push((b.char_start, b.page));
+            cur = Some(b.page);
+        }
+    }
+    out
 }
 
 /// Build the per-chunk spatial row, or `None` on the no-spatial (flat-text) path or when
 /// the chunk carries no boxes. `blocks` holds the FULL per-page structure (lossless,
 /// page-sorted): `[{"page_num", "super_box", "blocks":[[x0,y0,x1,y1],…]}, …]`. `page_num`
 /// and `super_box` are the primary (page_start) page's, for indexing/overlay convenience.
-/// `spatial_hash = sha256(coord_space ∥ canonical(blocks_json))` — covered by the chain.
+/// `spatial_hash = sha256(coord_space ∥ blocks_json ∥ span_json_for(v2, blocks))` — P2/H-5.
 pub(crate) fn chunkout_spatial(
     chunk_id: &str,
     out: &ChunkOut,
@@ -129,7 +194,18 @@ pub(crate) fn chunkout_spatial(
     let super_box = primary.map(|p| p.super_box).unwrap_or([0.0; 4]);
     let super_json =
         serde_json::to_string(&bbox_json(&super_box)).unwrap_or_else(|_| "[]".to_string());
-    let spatial_hash = sha256_str(&format!("{}\u{0}{}", coord_space, blocks_json));
+    // P2/H-5: fold per-block char ranges + pages + bbox into the spatial hash so
+    // doc_chunk_blocks rows are covered by the provenance chain.
+    let span_json = span_json_for(
+        HASH_VERSION_CURRENT,
+        out.blocks
+            .iter()
+            .map(|b| (b.char_start, b.char_end, b.page, b.bbox)),
+    );
+    let spatial_hash = sha256_str(&format!(
+        "{}\u{0}{}\u{0}{}",
+        coord_space, blocks_json, span_json
+    ));
     Some(ChunkSpatial {
         chunk_id: chunk_id.to_string(),
         page_num: out.page_start,
@@ -153,10 +229,11 @@ pub(crate) fn persist_block_chunks(
     artifact_type: &str,
     blocks: &[Block],
     coord_space: &str,
+    is_aristotle: bool,
 ) -> Result<(Vec<ChunkArtifact>, Vec<ChunkSpatial>), DocsError> {
     // S-3: strip + capture standalone Bekker / page-number blocks as citation locators
     // before chunking, so they leave the embed text but become resolvable anchors.
-    let (clean_blocks, locator_hits) = layout::extract_locators(blocks);
+    let (clean_blocks, locator_hits) = layout::extract_locators(blocks, is_aristotle);
     // Guard: if EVERY block was a standalone number, don't strip the document down to
     // nothing (which would yield zero chunks) — keep the content, capture no locators.
     let (clean_blocks, locator_hits) = if clean_blocks.is_empty() && !blocks.is_empty() {
@@ -215,6 +292,56 @@ pub(crate) fn persist_block_chunks(
             })?;
             spatials.push(spatial);
         }
+        // P2: page-break map (page-exact cites) — derived from the blocks; written on BOTH
+        // paths (page precision needs no bbox). Per-block map (sentence-tight bbox) — Marker only.
+        let breaks = page_breaks_from_blocks(&out.blocks);
+        if !breaks.is_empty() {
+            let rows: Vec<PageBreak> = breaks
+                .iter()
+                .map(|(off, page)| PageBreak {
+                    chunk_id: chunk.chunk_id.clone(),
+                    offset_in_chunk: *off,
+                    page: *page,
+                })
+                .collect();
+            store::insert_page_breaks(db, &rows).map_err(|e| DocsError::Storage {
+                message: e.to_string(),
+            })?;
+        }
+        // Any bbox-carrying coord space (marker, pdf-native) persists per-block rows —
+        // doc_chunk_blocks is what the sentence layer derives tight bboxes from.
+        if coord_space != COORD_NONE && !out.blocks.is_empty() {
+            let mut rows: Vec<ChunkBlock> = Vec::with_capacity(out.blocks.len());
+            for (bi, bl) in out.blocks.iter().enumerate() {
+                // text_hash = sha256 of the exact bytes the block's span selects in the
+                // chunk content (char_* columns hold BYTE offsets). A span that is not a
+                // valid byte range on a char boundary is a corrupt block: refuse loudly
+                // rather than store a row whose hash could never be recomputed.
+                let text_hash = block_text_hash(
+                    &chunk.content,
+                    bl.char_start,
+                    bl.char_end,
+                    &chunk.chunk_id,
+                    bi,
+                )?;
+                rows.push(ChunkBlock {
+                    chunk_id: chunk.chunk_id.clone(),
+                    block_idx: bi as u32,
+                    char_start: bl.char_start,
+                    char_end: bl.char_end,
+                    page: bl.page,
+                    x0: bl.bbox[0],
+                    y0: bl.bbox[1],
+                    x1: bl.bbox[2],
+                    y1: bl.bbox[3],
+                    block_type: block_type_str(bl.block_type),
+                    text_hash,
+                });
+            }
+            store::insert_chunk_blocks(db, &rows).map_err(|e| DocsError::Storage {
+                message: e.to_string(),
+            })?;
+        }
         chunks.push(chunk);
     }
 
@@ -229,170 +356,26 @@ pub(crate) fn persist_block_chunks(
     Ok((chunks, spatials))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn test_db() -> DbInstance {
-        // In-memory, matching every other test in this crate. A raw sqlite
-        // DbInstance has no entry in the Cozo guard registry, so the first
-        // guarded DDL fails with "database has no bound Cozo guard config" —
-        // production opens sqlite through `acquire_docs_db`, which registers
-        // it. It also leaked a db file into /tmp per test run.
-        DbInstance::new("mem", "", Default::default()).unwrap()
-    }
-
-    #[test]
-    fn blocks_from_text_assigns_pages() {
-        // page 1 owns [0, 20), page 2 owns [20, end).
-        let text = "First para.\n\nSecond para on page two.";
-        let offsets = vec![
-            PageOffset {
-                page: 1,
-                char_start: 0,
-                char_end: 13,
-            },
-            PageOffset {
-                page: 2,
-                char_start: 13,
-                char_end: text.len(),
-            },
-        ];
-        let blocks = blocks_from_text(text, &offsets);
-        assert_eq!(blocks.len(), 2);
-        assert_eq!(blocks[0].text, "First para.");
-        assert_eq!(blocks[0].page, 1);
-        assert_eq!(blocks[1].page, 2);
-        assert_eq!(
-            blocks[0].bbox,
-            [0.0, 0.0, 0.0, 0.0],
-            "flat-text path has sentinel bbox"
-        );
-    }
-
-    #[test]
-    fn spatial_is_none_for_flat_text_path() {
-        let out = ChunkOut {
-            text: "x".into(),
-            page_start: 1,
-            page_end: 1,
-            bboxes: vec![PageBoxes {
-                page_num: 1,
-                super_box: [1.0, 2.0, 3.0, 4.0],
-                blocks: vec![[1.0, 2.0, 3.0, 4.0]],
-            }],
-        };
-        assert!(chunkout_spatial("chunk-d-0", &out, COORD_NONE).is_none());
-        let s = chunkout_spatial("chunk-d-0", &out, COORD_MARKER).expect("marker → spatial");
-        assert_eq!(s.page_num, 1);
-        assert_eq!(s.coord_space, "marker");
-        assert_eq!(s.super_box, "[1.0,2.0,3.0,4.0]");
-        assert!(s.blocks.contains("\"page_num\":1"));
-        assert_eq!(s.spatial_hash.len(), 64, "sha256 hex");
-    }
-
-    #[test]
-    fn persist_token_aware_marker_path_writes_chunks_and_spatial() {
-        let db = test_db();
-        crate::schema::ensure_doc_schema(&db).unwrap();
-        // Two big single-page blocks → two chunks (each exceeds max alone), with real bboxes.
-        let big = "word ".repeat(1200); // ~6000 chars → ~1500 tok > max
-        let blocks = vec![
-            Block {
-                block_type: BlockType::Text,
-                text: big.clone(),
-                bbox: [10.0, 20.0, 100.0, 40.0],
-                page: 1,
-            },
-            Block {
-                block_type: BlockType::Text,
-                text: big,
-                bbox: [10.0, 50.0, 100.0, 80.0],
-                page: 2,
-            },
-        ];
-        let (chunks, spatials) =
-            persist_block_chunks(&db, "docA", "ocr-docA", "ocr_text", &blocks, COORD_MARKER)
-                .unwrap();
-        assert_eq!(chunks.len(), 2);
-        assert_eq!(chunks[0].chunk_id, "chunk-docA-0");
-        assert_eq!(chunks[1].chunk_id, "chunk-docA-1");
-        assert_eq!(
-            spatials.len(),
-            2,
-            "marker path writes a spatial row per chunk"
-        );
-
-        // Roundtrip the spatial row from the DB.
-        let got = store::get_chunk_spatial(&db, "chunk-docA-0")
-            .unwrap()
-            .unwrap();
-        assert_eq!(got.coord_space, "marker");
-        assert_eq!(got.page_num, 1);
-        let listed = store::list_chunks_for_doc(&db, "docA").unwrap();
-        assert_eq!(listed.len(), 2);
-    }
-
-    #[test]
-    fn persist_flat_text_path_writes_no_spatial() {
-        let db = test_db();
-        crate::schema::ensure_doc_schema(&db).unwrap();
-        let text = "Short one.\n\nShort two.";
-        let offsets = vec![PageOffset {
-            page: 1,
-            char_start: 0,
-            char_end: text.len(),
-        }];
-        let blocks = blocks_from_text(text, &offsets);
-        let (chunks, spatials) =
-            persist_block_chunks(&db, "docB", "ocr-docB", "ocr_text", &blocks, COORD_NONE).unwrap();
-        assert_eq!(chunks.len(), 1, "small text → one merged chunk");
-        assert!(spatials.is_empty(), "flat-text path writes no spatial rows");
-        assert!(
-            store::get_chunk_spatial(&db, "chunk-docB-0")
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn locators_are_captured_and_stripped_from_chunks() {
-        let db = test_db();
-        crate::schema::ensure_doc_schema(&db).unwrap();
-        let blocks = vec![
-            Block {
-                block_type: BlockType::Text,
-                text: "Body about energeia.".into(),
-                bbox: [1.0, 2.0, 3.0, 4.0],
-                page: 1,
-            },
-            Block {
-                block_type: BlockType::Text,
-                text: "1147a".into(),
-                bbox: [5.0, 6.0, 7.0, 8.0],
-                page: 1,
-            },
-            Block {
-                block_type: BlockType::Text,
-                text: "More body.".into(),
-                bbox: [1.0, 2.0, 3.0, 4.0],
-                page: 2,
-            },
-        ];
-        let (chunks, _spatials) =
-            persist_block_chunks(&db, "docL", "ocr-docL", "ocr_text", &blocks, COORD_MARKER)
-                .unwrap();
-        // The Bekker block left the body text...
-        assert!(
-            !chunks.iter().any(|c| c.content.contains("1147a")),
-            "Bekker stripped from body"
-        );
-        assert!(chunks.iter().any(|c| c.content.contains("energeia")));
-        // ...but is captured as a first-class locator with its bbox.
-        let locs = store::list_locators_for_doc(&db, "docL").unwrap();
-        assert_eq!(locs.len(), 1);
-        assert_eq!(locs[0].kind, LocatorKind::Bekker);
-        assert_eq!(locs[0].value, "1147a");
-        assert_eq!(locs[0].bbox, "[5.0,6.0,7.0,8.0]");
-    }
+/// sha256 of the exact bytes a block's span selects in its chunk content.
+/// `start..end` are BYTE offsets (the `char_*` column names are historical). A span that
+/// is out of range or cuts a multi-byte character is a corrupt block and is refused
+/// loudly: a row whose hash could never be recomputed must not be stored.
+pub(crate) fn block_text_hash(
+    content: &str,
+    start: usize,
+    end: usize,
+    chunk_id: &str,
+    block_idx: usize,
+) -> Result<String, DocsError> {
+    let text = content.get(start..end).ok_or_else(|| DocsError::Storage {
+        message: format!(
+            "block {block_idx} of {chunk_id} has span {start}..{end} outside the chunk content or off a char boundary (len {})",
+            content.len()
+        ),
+    })?;
+    Ok(sha256_str(text))
 }
+
+#[cfg(test)]
+#[path = "block_chunking_tests.rs"]
+mod tests;

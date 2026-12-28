@@ -23,8 +23,9 @@ pub(crate) async fn apply_vlm_description(
 ) -> Result<(), DocsError> {
     let policy = policy.clone();
     let image_bytes = content_bytes.to_vec();
+    let run = vlm::run_provider();
     let vlm_result = tokio::task::spawn_blocking(move || {
-        vlm::describe_registered_image(&policy, &image_bytes, None)
+        vlm::describe_image_in_run(run, &policy, &image_bytes, None)
     })
     .await
     .map_err(|e| DocsError::VlmProvider {

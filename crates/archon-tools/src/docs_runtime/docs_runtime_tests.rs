@@ -102,6 +102,56 @@ async fn search_surfaces_blocking_task_join_failures() {
     assert!(result.content.contains("docs search blocking task failed"));
 }
 
+/// A search that went on with the default policy would rank with weights that the file does not give.
+/// It opens no store either.
+#[tokio::test]
+#[serial_test::serial]
+async fn search_stops_when_the_policy_of_the_session_does_not_load() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join(".archon");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(
+        folder.join("policy.toml"),
+        "[policy.docs.retrieval]\nexact_weight =\n",
+    )
+    .unwrap();
+    let ctx = ToolContext {
+        working_dir: temp.path().to_path_buf(),
+        ..ToolContext::default()
+    };
+
+    let result = run_search(vec!["docs".into(), "search".into(), "needle".into()], &ctx).await;
+
+    assert!(result.is_error, "{}", result.content);
+    let start = format!(
+        "policy failed to load for workspace {} — refusing to fall back to the default policy: ",
+        temp.path().display()
+    );
+    assert!(result.content.contains(&start), "{}", result.content);
+    assert!(!folder.join("archon-data.db").exists(), "a store was made");
+}
+
+/// Without its warnings, an empty answer reads as if the whole store had been searched.
+#[tokio::test]
+async fn an_empty_answer_keeps_the_warnings_of_the_search() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = acquire_docs_db("docs search", &temp.path().join("docs.db")).unwrap();
+    let results = retrieval::SearchResults {
+        results: Vec::new(),
+        query: "zeppelin".into(),
+        query_embedding_norm: None,
+        total_chunks: 2,
+        total_indexed_chunks: 2,
+        mode: retrieval::SearchMode::Hybrid,
+        warnings: vec!["semantic retrieval skipped: this store has no vectors".into()],
+    };
+    assert_eq!(
+        format_search_results(&db, &results, false),
+        "No results found. 2 chunks stored, 2 chunks indexed, but none matched your query.\n\
+         Warning: semantic retrieval skipped: this store has no vectors"
+    );
+}
+
 fn start_progress_observer(control: WaitHookControl) -> thread::JoinHandle<bool> {
     let (start_progress_tx, start_progress_rx) = oneshot::channel();
     let (progress_tx, progress_rx) = mpsc::channel();
