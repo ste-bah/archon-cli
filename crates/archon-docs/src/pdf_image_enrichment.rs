@@ -407,7 +407,7 @@ pub(crate) fn is_page_scale(img: &PdfImage) -> bool {
 ///
 /// The signal is the DISTRIBUTION, not the raw count: a born-digital doc clusters figures (many
 /// pages with zero, some with several), so its fraction of "one page-scan, nothing else" pages stays
-/// low — the King&Salvo article has 17 clustered, non-page-shaped figures (~24% of pages), while a
+/// low — a born-digital test article has 17 clustered, non-page-shaped figures (~24% of pages), while a
 /// 281 pp scanned Uexküll has one page-scan per page (100%). Threshold 70% cleanly separates them.
 pub(crate) fn is_scanned_page_images(images: &[PdfImage], page_count: u32) -> bool {
     if page_count == 0 {
