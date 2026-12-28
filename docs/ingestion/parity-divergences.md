@@ -13,7 +13,7 @@ toward the Python behavior for these items.
   - `scripts/ingest/markdown_chunker.py`
   - `scripts/ingest/run_ingest_phase2.py`
   - `scripts/ingest/layout_analyzer.py`
-  - (god-agent repo: `/home/dalton/projects/claudeflow-testing`)
+  - (god-agent repo: `claudeflow-testing`, checked out next to this repo)
 - **Rust port** (this repo):
   - `crates/archon-ingest-ext/src/chunk.rs`, `layout.rs`, `table.rs`
   - `crates/archon-docs/src/provenance_chunks.rs`
@@ -78,11 +78,11 @@ mistaken for divergences):
 The harness runs the **Python reference** chunker (no torch / no GPU needed — it operates on
 already-parsed Marker JSON) so its output can be diffed against the Rust `chunk_blocks` port.
 
-From the repo root (`/home/dalton/projects/archon-cli`):
+From the repo root:
 
 ```bash
-# Reference lives in the god-agent tree; override the path if it moved.
-export CHUNKER_REF_DIR=/home/dalton/projects/claudeflow-testing/scripts/ingest
+# Reference lives in the god-agent tree; by default ../claudeflow-testing/scripts/ingest.
+export CHUNKER_REF_DIR=/path/to/claudeflow-testing/scripts/ingest  # only if it is elsewhere
 
 # (1) Built-in fixture smoke test — the default, no-argument invocation.
 python3 scripts/chunk_parity_check.py
