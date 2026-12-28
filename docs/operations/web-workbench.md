@@ -198,7 +198,7 @@ Current foundation behaviour:
 | Area | Shows |
 |---|---|
 | Conversation shell | prompt area, recent saved turns, pending assistant state, and local web-session responses |
-| Attachments | file picker, upload-intent validation, accepted attachment chips, stored-upload status, and the docs id the file was ingested as |
+| Attachments | file picker, upload-intent validation, accepted attachment chips, stored-upload status, the docs id the file was ingested as, and what failed |
 | Auth state | whether the web session is loopback or token-protected |
 | History | last saved turns loaded from the web chat ledger, with a refresh control |
 
@@ -211,6 +211,11 @@ the file was never ingested — rejected by policy, or the ingest failed — and
 absent is spelled as absent rather than as an empty string, so the UI can tell
 "no answer" from a real one. Until this was returned, the id existed only inside
 the model's prompt.
+
+An attachment whose ingest failed, or whose index or layers failed after the
+ingest, shows the failure beside its name. When the PDF environment is missing
+the turn stops: the message is not sent, and the chat names the install step
+once ([what a failure does](../ingestion/native-extraction-resolution.md#a-file-attached-in-the-web-chat)).
 
 Submitted web-chat messages are appended to
 `~/.archon/web/chat.messages.jsonl` for auditability. The browser calls

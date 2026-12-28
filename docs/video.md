@@ -86,7 +86,9 @@ Playlist and channel URLs are rejected. Use a single video URL.
 ## YouTube With Local ASR
 
 For full YouTube media ingest, enable the external-downloader policy path and
-set `external_downloader_bin` or `ARCHON_YTDLP_BIN`. Archon calls `yt-dlp`,
+install `yt-dlp`. For one that is not on the `PATH`, set `ARCHON_YTDLP_BIN`, or
+`external_downloader_bin` in `~/.archon/policy.toml`
+([not in the project's policy](policy.md#settings-that-name-a-program)). Archon calls `yt-dlp`,
 writes the downloaded file under `<workspace>/.archon/video-artifacts/downloads`,
 then runs the selected ASR/frame paths against that local file.
 
@@ -130,7 +132,6 @@ allow_external_downloaders = true
 require_user_confirmation_for_download = true
 
 [policy.video.acquire]
-external_downloader_bin = "/opt/homebrew/bin/yt-dlp"
 browser_profile = "default"
 po_token_provider = ""
 
@@ -228,7 +229,8 @@ provider = "disabled"
 ```
 
 Project-local policy lives at `<workspace>/.archon/policy.toml`; user policy can
-live at `~/.archon/policy.toml`. Later files override earlier files.
+live at `~/.archon/policy.toml`. Later files override earlier files, but
+[settings that name a program](policy.md#settings-that-name-a-program) are not taken from the project's file.
 
 ## Storage And Provenance
 

@@ -65,7 +65,6 @@ scene_change_threshold = 0.35
 dedupe_threshold = 0.94
 
 [policy.video.acquire]
-external_downloader_bin = "/opt/homebrew/bin/yt-dlp"
 browser_profile = "default"
 po_token_provider = ""
 
