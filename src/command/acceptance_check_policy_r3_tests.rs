@@ -154,10 +154,10 @@ async fn case(id: &str, mode: u8) {
             .recv()
             .await
             .expect("workflow notification channel closed");
-        if let archon_tui::app::TuiEvent::TextDelta(text) = event {
-            if text.contains("approval") || text.contains("Workflow failed") {
-                break;
-            }
+        if let archon_tui::app::TuiEvent::TextDelta(text) = event
+            && (text.contains("approval") || text.contains("Workflow failed"))
+        {
+            break;
         }
     }
     let launched = store

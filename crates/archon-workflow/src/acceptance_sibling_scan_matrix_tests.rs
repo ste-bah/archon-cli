@@ -79,7 +79,7 @@ fn R4_D8_cd_forms_by_layout_preserve_expected_sibling_sets() {
                 assert_eq!(actual, expected, "{layout}: {command}");
                 // Every copying/site-path/observation/reuse caller receives this
                 // same alias set, including policy's path-only adapter.
-                let aliases = discover(&project, &[command.to_string()]);
+                let aliases = discover(project, &[command.to_string()]);
                 assert_eq!(
                     aliases,
                     if command.contains("../absent") {
@@ -97,7 +97,7 @@ fn R4_D8_cd_forms_by_layout_preserve_expected_sibling_sets() {
             // is excluded and remains available to the refusal rule to explain.
             std::fs::write(project.parent().unwrap().join("loose.txt"), "input").unwrap();
             assert_eq!(
-                discover(&project, &["'../loose.txt'".into()]).len(),
+                discover(project, &["'../loose.txt'".into()]).len(),
                 1,
                 "{layout}"
             );

@@ -169,9 +169,7 @@ fn leading_absence_claims(sentence: &str) -> Option<(Vec<PathClaim>, Vec<usize>)
         return None;
     };
     let after_lead = &trimmed[lead.len()..];
-    let Some(path_offset) = after_lead.find('`') else {
-        return None;
-    };
+    let path_offset = after_lead.find('`')?;
     let subject = after_lead[..path_offset].trim();
     // Clause punctuation ends the scope of the sentence-leading negator.
     // The path after it belongs to the normal per-path reader.
@@ -268,12 +266,10 @@ fn is_unambiguous_absence_subject(subject: &str) -> bool {
         return false;
     }
 
-    match &words[1..] {
-        [] => true,
-        ["named"] | ["called"] | ["like"] | ["at"] => true,
-        ["of", "the", "form"] => true,
-        _ => false,
-    }
+    matches!(
+        &words[1..],
+        [] | ["named"] | ["called"] | ["like"] | ["at"] | ["of", "the", "form"]
+    )
 }
 
 /// Return a directory scope only when it directly follows an existence

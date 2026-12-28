@@ -40,13 +40,13 @@ impl FixedHostCommandExecutor {
             Err(error) => return Err(error),
         };
         let call_id = self.content_identity(&request, &context)?;
-        if existing_receipt.is_none() && !judge_only {
-            if let Some(outcome) = self
+        if existing_receipt.is_none()
+            && !judge_only
+            && let Some(outcome) = self
                 .recover_committed(&request, &context, &call_id, expected_generation, claim)
                 .await?
-            {
-                return Ok(outcome);
-            }
+        {
+            return Ok(outcome);
         }
         // A receipt-backed body has already been stamped at landing. Its stdin
         // is the live body whose exact bytes were checked against that receipt;

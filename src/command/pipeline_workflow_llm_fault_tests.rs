@@ -105,7 +105,7 @@ async fn workflow_decompose_launch_provider_calls_keep_native_faults() {
         .into_iter()
         .zip(results)
     {
-        let error = anyhow::Error::new(result.err().expect("the native provider error"));
+        let error = anyhow::Error::new(result.expect_err("the native provider error"));
         assert_eq!(
             crate::command::workflow_host_fault::classify(&error),
             crate::command::workflow_host_fault::Class::Transient,

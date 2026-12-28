@@ -29,18 +29,19 @@ const REPAIRED: &str = "# Paper\n\nrepaired claim with (Smith, 2024).";
 const REPAIRED_PADDED: &str = " \n# Paper\n\nrepaired claim with (Smith, 2024).\n ";
 const FINDINGS: &str = "FAIL\nAdd the missing limitations section.";
 
+/// Model, agent display name, system blocks, tools and allowed tool names of one request.
+type RecordedRequest = (
+    String,
+    String,
+    Vec<serde_json::Value>,
+    Vec<serde_json::Value>,
+    Vec<String>,
+);
+
 struct RepairLlm {
     call: AtomicUsize,
     prompts: Mutex<Vec<String>>,
-    requests: Mutex<
-        Vec<(
-            String,
-            String,
-            Vec<serde_json::Value>,
-            Vec<serde_json::Value>,
-            Vec<String>,
-        )>,
-    >,
+    requests: Mutex<Vec<RecordedRequest>>,
     always_fail: bool,
     refuse_repair: bool,
     panic_at: Option<usize>,
@@ -193,9 +194,9 @@ impl PipelineFacade for ValidatorFacade {
         agent: &AgentInfo,
         result: &AgentResult,
     ) -> Result<QualityScore> {
-        let overall = if agent.key == "validator" && result.output.starts_with("FAIL") {
-            0.0
-        } else if agent.key == "paper" && result.output.starts_with("I cannot") {
+        let overall = if (agent.key == "validator" && result.output.starts_with("FAIL"))
+            || (agent.key == "paper" && result.output.starts_with("I cannot"))
+        {
             0.0
         } else {
             0.9

@@ -199,7 +199,7 @@ fn extend_owned(request: ReauthorRequest<'_>, extension: &Extension) -> Result<R
         repaired,
         Vec::new(),
         Some(extension),
-        &request.ids,
+        request.ids,
     )
 }
 

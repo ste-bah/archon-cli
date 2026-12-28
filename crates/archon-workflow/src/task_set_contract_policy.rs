@@ -99,17 +99,16 @@ fn policy_findings<'a>(
         let slot = format!("checks/{index}");
         let before_check = findings.len();
         let mut check_defects = Vec::new();
-        if let Some((project, repository, build_cache)) = roots {
-            if let Some(defect) =
+        if let Some((project, repository, build_cache)) = roots
+            && let Some(defect) =
                 acceptance_site_path_defect(criterion, project, repository, build_cache)
-            {
-                check_defects.push(crate::defect::ValidationDefect::new(
-                    "unavailable_site_path",
-                    &slot,
-                    "check",
-                    defect,
-                ));
-            }
+        {
+            check_defects.push(crate::defect::ValidationDefect::new(
+                "unavailable_site_path",
+                &slot,
+                "check",
+                defect,
+            ));
         }
         match &criterion.check {
             AcceptanceCheck::Command { command, .. } => {

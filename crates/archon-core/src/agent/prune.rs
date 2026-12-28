@@ -203,12 +203,16 @@ fn spill_paths(messages: &[serde_json::Value]) -> HashMap<String, String> {
 /// The intervening-write check is what keeps this sound: collapsing two reads
 /// across an `Edit` would present stale content as current, which is worse than
 /// spending the tokens.
+/// A read's (path, offset, limit) key, and each read under it as (message
+/// ordinal, tool-use id).
+type ReadsByRange = HashMap<(String, usize, Option<usize>), Vec<(usize, String)>>;
+
 fn plan_repeated_reads(
     messages: &[serde_json::Value],
     calls: &ToolCalls,
     out: &mut HashMap<String, (String, &'static str)>,
 ) {
-    let mut reads: HashMap<(String, usize, Option<usize>), Vec<(usize, String)>> = HashMap::new();
+    let mut reads: ReadsByRange = HashMap::new();
     let mut writes: HashMap<String, Vec<usize>> = HashMap::new();
     for (id, (ordinal, name, input)) in &calls.by_id {
         let Some(path) = path_argument(input) else {

@@ -235,7 +235,7 @@ pub async fn run_at(
         command,
         &pipes,
         process_tree_gone,
-        moved.as_deref(),
-        parent_snapshots.as_deref(),
+        moved,
+        parent_snapshots,
     )
 }

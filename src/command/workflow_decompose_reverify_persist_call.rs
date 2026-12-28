@@ -46,23 +46,25 @@ pub fn persist_call(
             ..Default::default()
         },
     };
-    let mut typed = WorkflowV2Result::default();
-    typed.status = if accepted {
-        WorkflowV2Status::Accepted
-    } else {
-        WorkflowV2Status::NeedsReview
+    let typed = WorkflowV2Result {
+        status: if accepted {
+            WorkflowV2Status::Accepted
+        } else {
+            WorkflowV2Status::NeedsReview
+        },
+        summary: if accepted {
+            "reverify gate accepted".to_string()
+        } else {
+            let (verdict, findings) = gate_assessment(result);
+            format!("reverify gate {verdict}: {}", findings.join("; "))
+        },
+        data: workflow_host_command_outcome_stamp::stamp_host_outcome(
+            Some(executor),
+            &call,
+            serde_json::to_value(result)?,
+        )?,
+        ..Default::default()
     };
-    typed.summary = if accepted {
-        "reverify gate accepted".to_string()
-    } else {
-        let (verdict, findings) = gate_assessment(result);
-        format!("reverify gate {verdict}: {}", findings.join("; "))
-    };
-    typed.data = workflow_host_command_outcome_stamp::stamp_host_outcome(
-        Some(executor),
-        &call,
-        serde_json::to_value(result)?,
-    )?;
     let stamped_data = typed.data.clone();
     let record = WorkflowV2CallRecord::new(
         run_id,

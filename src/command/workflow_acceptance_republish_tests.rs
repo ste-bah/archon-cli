@@ -190,7 +190,7 @@ async fn setup_path_finding_retries_one_check_and_republishes_its_siblings() {
     assert_eq!(prompts.len(), 4);
     assert!(prompts[3].contains("AC-F-102"));
     assert!(prompts[3].contains("../missing-project"), "{}", prompts[3]);
-    assert!(result.acceptance_digest.len() > 0);
+    assert!(!result.acceptance_digest.is_empty());
     validate_full_chain(&set.tasks, &set.pin()).expect("republished chain verifies");
 }
 

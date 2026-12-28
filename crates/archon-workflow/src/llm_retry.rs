@@ -265,13 +265,14 @@ fn transient_agent_error_for_request(
     message: &str,
 ) -> bool {
     use archon_llm::provider::ShownTest;
-    !display_is(
+    let host_timeout = display_is(
         error,
         message,
         ShownTest::Contains(crate::error::HOST_CALL_TIMEOUT_MARKER),
-    ) && !(request.disable_auto_background
-        && foreground_stop(|test| display_is(error, message, test)))
-        && send_retry(error, message)
+    );
+    let foreground_stopped =
+        request.disable_auto_background && foreground_stop(|test| display_is(error, message, test));
+    !(host_timeout || foreground_stopped) && send_retry(error, message)
 }
 
 pub async fn send_message_with_transient_retry<F, Fut>(

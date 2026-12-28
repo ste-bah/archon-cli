@@ -1,6 +1,8 @@
 //! Offline replies use the production judge wire type so required fields cannot drift.
 #[path = "../../src/command/workflow_task_set_judge_schema.rs"]
 #[allow(dead_code)]
+// The production judge wire type, loaded again where this support file is compiled into the binary.
+#[allow(clippy::duplicate_mod)]
 mod schema;
 
 pub(crate) fn judge_decision(id: &str, refuted: bool) -> serde_json::Value {

@@ -430,6 +430,11 @@ fn value_present(value: &Value) -> bool {
     !value.is_null() && value.as_str().is_none_or(|value| !value.trim().is_empty())
 }
 
+/// Extract a landing result with the same parser used for agent output.
+pub fn parse_landing_envelope(text: &str) -> Option<Value> {
+    parse_envelope_document(text).ok()
+}
+
 #[cfg(test)]
 mod trailing_comma_tests {
     use super::{parse_envelope_document, strip_trailing_commas};
@@ -467,9 +472,4 @@ mod trailing_comma_tests {
         let input = r#"{"a":[1,2,3],"b":{"c":true}}"#;
         assert_eq!(strip_trailing_commas(input), input);
     }
-}
-
-/// Extract a landing result with the same parser used for agent output.
-pub fn parse_landing_envelope(text: &str) -> Option<Value> {
-    parse_envelope_document(text).ok()
 }

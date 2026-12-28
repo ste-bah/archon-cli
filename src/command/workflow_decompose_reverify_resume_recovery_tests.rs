@@ -86,9 +86,11 @@ async fn resume_does_not_recover_accepted_report_when_call_snapshot_changed() {
     let fixture = resume_fixture().await;
     let report_id = persist_accepted_reverify(&fixture);
     let v2 = WorkflowV2ResultStore::new(fixture.store.run_dir(&fixture.run_id).join("v2"));
-    let mut result = WorkflowV2Result::default();
-    result.status = WorkflowV2Status::Accepted;
-    result.data = serde_json::json!({"later": true});
+    let result = WorkflowV2Result {
+        status: WorkflowV2Status::Accepted,
+        data: serde_json::json!({"later": true}),
+        ..Default::default()
+    };
     v2.save_call_record(&WorkflowV2CallRecord::new(
         &fixture.run_id,
         WorkflowV2HostCall {
@@ -241,10 +243,12 @@ async fn resume_fixture() -> Fixture {
         .unwrap();
 
     let v2 = WorkflowV2ResultStore::new(store.run_dir(&run_id).join("v2"));
-    let mut result = WorkflowV2Result::default();
-    result.status = WorkflowV2Status::Accepted;
-    result.summary = "prior accepted report".into();
-    result.data = serde_json::json!({"outcome":"accepted"});
+    let result = WorkflowV2Result {
+        status: WorkflowV2Status::Accepted,
+        summary: "prior accepted report".into(),
+        data: serde_json::json!({"outcome":"accepted"}),
+        ..Default::default()
+    };
     v2.save_call_record(&WorkflowV2CallRecord::new(
         &run_id,
         WorkflowV2HostCall {
@@ -338,9 +342,11 @@ fn persist_accepted_reverify(fixture: &Fixture) -> String {
     let bytes = serde_json::to_vec_pretty(&report).unwrap();
     std::fs::write(&report_path, &bytes).unwrap();
     let digest = archon_workflow::task_set_contract::content_digest(&bytes);
-    let mut result = WorkflowV2Result::default();
-    result.status = WorkflowV2Status::Accepted;
-    result.data = report;
+    let result = WorkflowV2Result {
+        status: WorkflowV2Status::Accepted,
+        data: report,
+        ..Default::default()
+    };
     v2.save_call_record(&WorkflowV2CallRecord::new(
         &fixture.run_id,
         WorkflowV2HostCall {
@@ -402,9 +408,11 @@ fn persist_needs_remediation_reverify(fixture: &Fixture) -> String {
     let bytes = serde_json::to_vec_pretty(&report).unwrap();
     std::fs::write(&report_path, &bytes).unwrap();
     let digest = archon_workflow::task_set_contract::content_digest(&bytes);
-    let mut result = WorkflowV2Result::default();
-    result.status = WorkflowV2Status::NeedsReview;
-    result.data = report;
+    let result = WorkflowV2Result {
+        status: WorkflowV2Status::NeedsReview,
+        data: report,
+        ..Default::default()
+    };
     v2.save_call_record(&WorkflowV2CallRecord::new(
         &fixture.run_id,
         WorkflowV2HostCall {

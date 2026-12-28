@@ -70,9 +70,12 @@ impl HostCommandProcessAdapter for DirectHostCommandProcessAdapter {
 }
 
 #[cfg(test)]
+pub(crate) type StagingHook = Box<dyn FnOnce(&std::path::Path)>;
+
+#[cfg(test)]
 thread_local! {
     /// Runs on the call's staging after its work and before its final seal.
-    pub(crate) static AFTER_CALL: std::cell::Cell<Option<Box<dyn FnOnce(&std::path::Path)>>> =
+    pub(crate) static AFTER_CALL: std::cell::Cell<Option<StagingHook>> =
         const { std::cell::Cell::new(None) };
 }
 

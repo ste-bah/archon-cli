@@ -74,7 +74,7 @@ pub fn validate_builtin_agent_asset(
     match kind {
         runner::PipelineType::Research => {
             let agent = research::agents::get_all_agents()
-                .into_iter()
+                .iter()
                 .find(|agent| agent.key == key)
                 .ok_or_else(|| anyhow::anyhow!("unknown research pipeline agent '{key}'"))?;
             research::prompt_builder::load_agent_prompt_body(agent, root)?;

@@ -169,10 +169,10 @@ pub(super) fn key(
     // the first retry (fresh run -> reused run); including it here would make
     // the passability verdict for identical output impossible to reuse.
     let mut judgment = check.clone();
-    if let Some(baseline) = judgment.get_mut("baseline") {
-        if let Some(baseline) = baseline.as_object_mut() {
-            baseline.retain(|field, _| field == "commit");
-        }
+    if let Some(baseline) = judgment.get_mut("baseline")
+        && let Some(baseline) = baseline.as_object_mut()
+    {
+        baseline.retain(|field, _| field == "commit");
     }
     let input = serde_json::json!([
         judgment,

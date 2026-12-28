@@ -122,10 +122,9 @@ impl HostCommandProcessAdapter for ScriptedProcess {
         request: ResolvedHostCommand,
         control: HostCommandControl,
     ) -> WorkflowResult<SupervisedProcessOutput> {
-        request
-            .spill_dir
-            .as_ref()
-            .map(|directory| self.spill_dirs.lock().unwrap().push(directory.clone()));
+        if let Some(directory) = request.spill_dir.as_ref() {
+            self.spill_dirs.lock().unwrap().push(directory.clone())
+        }
         let index = self.calls.fetch_add(1, Ordering::SeqCst);
         let scripted = self.outcomes[index.min(self.outcomes.len() - 1)].clone();
         // A retry must clear partial staging before auditing.

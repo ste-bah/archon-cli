@@ -119,7 +119,7 @@ fn missing_anchor_cause(candidate: &str, task_id: &str) -> String {
         return "the answer has no ```yaml frontmatter block".into();
     };
     let line = opener + 1;
-    let Some(length) = lines[line..].iter().position(|line| closes(&line)) else {
+    let Some(length) = lines[line..].iter().position(closes) else {
         return format!("the ```yaml frontmatter block opened on line {line} is not closed");
     };
     // Padded so the YAML error's line numbers are the answer's own.

@@ -73,10 +73,14 @@ fn fixture() -> Fixture {
 impl Fixture {
     /// The unpublished outcome of `request`, filed under its identity.
     fn record(&self, request: &HostCommandRequest) -> WorkflowV2CallRecord {
-        let mut options = archon_workflow::WorkflowV2HostOptions::default();
-        options.host_command = Some(request.clone());
-        let mut result = archon_workflow::WorkflowV2Result::default();
-        result.data = serde_json::json!({ "exitCode": 1 });
+        let options = archon_workflow::WorkflowV2HostOptions {
+            host_command: Some(request.clone()),
+            ..Default::default()
+        };
+        let result = archon_workflow::WorkflowV2Result {
+            data: serde_json::json!({ "exitCode": 1 }),
+            ..Default::default()
+        };
         WorkflowV2CallRecord::new(
             &self.run_id,
             archon_workflow::WorkflowV2HostCall {

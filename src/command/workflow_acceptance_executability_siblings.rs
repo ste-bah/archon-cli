@@ -93,19 +93,19 @@ pub(super) fn copy_for_checks(
     .map(|(siblings, _)| siblings)
 }
 
+/// The sibling revisions copied for every check, and the same revisions keyed by check id.
+type SiblingCopies = (
+    Vec<super::SiblingRevision>,
+    std::collections::BTreeMap<String, Vec<super::SiblingRevision>>,
+);
+
 pub(super) fn copy_for_checks_with_check_map(
     copied_project: &Path,
     live_project: &Path,
     copied_repository: &Path,
     live_repository: &Path,
     contract: &AcceptanceContract,
-) -> Result<
-    (
-        Vec<super::SiblingRevision>,
-        std::collections::BTreeMap<String, Vec<super::SiblingRevision>>,
-    ),
-    Unrun,
-> {
+) -> Result<SiblingCopies, Unrun> {
     let project = archon_shell::paths::canonicalize(live_project).map_err(|error| {
         let text = format!("{}: {error}", live_project.display());
         Unrun::error(error.into(), text)

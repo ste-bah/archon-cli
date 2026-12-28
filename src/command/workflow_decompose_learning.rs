@@ -86,22 +86,21 @@ pub(crate) fn lesson_records_with_metadata(
     collect_lessons(source, &mut lessons);
     let role = role.to_ascii_lowercase();
     let capability = capability.unwrap_or_default().to_ascii_lowercase();
-    if role.contains("author")
+    if (role.contains("author")
         || role.contains("writer")
         || role == "coder"
         || capability.contains("author")
-        || capability.contains("body")
+        || capability.contains("body"))
+        && let Some(text) = find_text(source, &["response", "summary", "text", "content"])
     {
-        if let Some(text) = find_text(source, &["response", "summary", "text", "content"]) {
-            lessons.push((
-                "author_attempt".into(),
-                format!("Author attempt outcome: {}", text),
-                false,
-            ));
-        }
+        lessons.push((
+            "author_attempt".into(),
+            format!("Author attempt outcome: {}", text),
+            false,
+        ));
     }
-    if role.contains("probe") || capability.contains("probe") || capability.contains("baseline") {
-        if let Some(text) = find_text(
+    if (role.contains("probe") || capability.contains("probe") || capability.contains("baseline"))
+        && let Some(text) = find_text(
             source,
             &[
                 "baseline_output",
@@ -110,22 +109,22 @@ pub(crate) fn lesson_records_with_metadata(
                 "output",
                 "summary",
             ],
-        ) {
-            lessons.push((
-                "probe_baseline".into(),
-                format!("Probe baseline output: {}", text),
-                false,
-            ));
-        }
+        )
+    {
+        lessons.push((
+            "probe_baseline".into(),
+            format!("Probe baseline output: {}", text),
+            false,
+        ));
     }
-    if capability.contains("set-gate") || capability.contains("set_gate") {
-        if let Some(text) = find_text(source, &["finding", "findings", "reason", "summary"]) {
-            lessons.push((
-                "set_gate_finding".into(),
-                format!("Set gate finding: {}", text),
-                true,
-            ));
-        }
+    if (capability.contains("set-gate") || capability.contains("set_gate"))
+        && let Some(text) = find_text(source, &["finding", "findings", "reason", "summary"])
+    {
+        lessons.push((
+            "set_gate_finding".into(),
+            format!("Set gate finding: {}", text),
+            true,
+        ));
     }
     lessons
         .into_iter()
@@ -378,20 +377,6 @@ fn includes_learning_observation(call_id: &str) -> bool {
     !call_id.starts_with("reverify-")
 }
 
-#[cfg(test)]
-mod reverify_observation_tests {
-    use super::includes_learning_observation;
-
-    #[test]
-    fn judge_only_reverify_calls_are_not_learning_attempts() {
-        assert!(!includes_learning_observation("reverify-4-body-0"));
-        assert!(!includes_learning_observation(
-            "reverify-4-gate-0-task-set-lint"
-        ));
-        assert!(includes_learning_observation("body-TASK-X-010-author-2"));
-    }
-}
-
 pub(crate) fn best_effort_fold<T>(
     run_id: &str,
     fold: impl FnOnce() -> anyhow::Result<T>,
@@ -417,5 +402,19 @@ pub(crate) async fn fold_best_effort(cwd: &Path, store: &WorkflowStore, run_id: 
     .await;
     if let Err(error) = result {
         tracing::warn!(%error, %log_run_id, "fixed decomposition learning worker failed");
+    }
+}
+
+#[cfg(test)]
+mod reverify_observation_tests {
+    use super::includes_learning_observation;
+
+    #[test]
+    fn judge_only_reverify_calls_are_not_learning_attempts() {
+        assert!(!includes_learning_observation("reverify-4-body-0"));
+        assert!(!includes_learning_observation(
+            "reverify-4-gate-0-task-set-lint"
+        ));
+        assert!(includes_learning_observation("body-TASK-X-010-author-2"));
     }
 }

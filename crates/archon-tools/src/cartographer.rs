@@ -15,41 +15,6 @@ use crate::tool::{
 use index::CodebaseIndex;
 use parser::{language_for_file, parse_file};
 
-#[cfg(test)]
-mod harness_store_scan_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn codebase_scan_skips_workflow_run_stores() {
-        let temp = tempfile::tempdir().unwrap();
-        let project = temp.path().join("project");
-        std::fs::create_dir_all(project.join("src")).unwrap();
-        std::fs::write(project.join("src/main.rs"), "fn visible() {}\n").unwrap();
-        std::fs::create_dir_all(project.join(".archon/workflows/run-x/src")).unwrap();
-        std::fs::write(
-            project.join(".archon/workflows/run-x/src/hidden.rs"),
-            "fn hidden() {}\n",
-        )
-        .unwrap();
-        let ctx = ToolContext {
-            working_dir: project.clone(),
-            ..ToolContext::default()
-        };
-        let result = CartographerTool
-            .execute(
-                json!({"operation":"scan", "path":project, "force":true}),
-                &ctx,
-            )
-            .await;
-        assert!(!result.is_error, "{}", result.content);
-        assert!(
-            result.content.contains("1 files indexed"),
-            "run-store source was scanned: {}",
-            result.content
-        );
-    }
-}
-
 /// Default directories to skip during codebase scanning.
 const EXCLUDE_DIRS: &[&str] = &[
     ".git",
@@ -435,3 +400,38 @@ fn extract_deps(source: &str, language: &str, from_file: &str, index: &mut Codeb
 // Public re-exports so tests can reach sub-modules via cartographer::
 // ---------------------------------------------------------------------------
 pub use index::{Symbol as CartographerSymbol, SymbolKind as CartographerSymbolKind};
+
+#[cfg(test)]
+mod harness_store_scan_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn codebase_scan_skips_workflow_run_stores() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(project.join("src/main.rs"), "fn visible() {}\n").unwrap();
+        std::fs::create_dir_all(project.join(".archon/workflows/run-x/src")).unwrap();
+        std::fs::write(
+            project.join(".archon/workflows/run-x/src/hidden.rs"),
+            "fn hidden() {}\n",
+        )
+        .unwrap();
+        let ctx = ToolContext {
+            working_dir: project.clone(),
+            ..ToolContext::default()
+        };
+        let result = CartographerTool
+            .execute(
+                json!({"operation":"scan", "path":project, "force":true}),
+                &ctx,
+            )
+            .await;
+        assert!(!result.is_error, "{}", result.content);
+        assert!(
+            result.content.contains("1 files indexed"),
+            "run-store source was scanned: {}",
+            result.content
+        );
+    }
+}

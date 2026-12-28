@@ -17,9 +17,12 @@ fn receipt_entry<'a>(
     })
 }
 
+/// A staged task file's path and the bytes read from it.
+type StagedRead = (std::path::PathBuf, Vec<u8>);
+
 struct RealLandingProcess {
     executed: Arc<Mutex<Vec<String>>>,
-    staged_task_reads: Arc<Mutex<Vec<(std::path::PathBuf, Vec<u8>)>>>,
+    staged_task_reads: Arc<Mutex<Vec<StagedRead>>>,
     refuse_first_two: bool,
     mutate_frozen_task: bool,
     mutate_destination_on_execute: Option<std::path::PathBuf>,
@@ -69,19 +72,19 @@ impl crate::command::workflow_host_command_exec::HostCommandProcessAdapter for R
         }
         self.executed.lock().unwrap().push(candidate.clone());
         let refused = self.refuse_first_two && self.executed.lock().unwrap().len() <= 2;
-        let findings = refused
-            .then(|| {
-                vec![archon_workflow::GatePolicyFinding {
-                    deterministic_defect: None,
-                    text: "candidate needs another author round".into(),
-                    subject: "TASK-X-010".into(),
-                    source_path: None,
-                    remediation_scope: RemediationScope::Body,
-                    gate_stage: None,
-                    judged_item: None,
-                }]
-            })
-            .unwrap_or_default();
+        let findings = if refused {
+            vec![archon_workflow::GatePolicyFinding {
+                deterministic_defect: None,
+                text: "candidate needs another author round".into(),
+                subject: "TASK-X-010".into(),
+                source_path: None,
+                remediation_scope: RemediationScope::Body,
+                gate_stage: None,
+                judged_item: None,
+            }]
+        } else {
+            Vec::new()
+        };
         let envelope = GateEnvelopeV1 {
             schema_version: archon_workflow::GATE_ENVELOPE_SCHEMA_VERSION,
             report: serde_json::json!(if refused { "refused" } else { "accepted" }),

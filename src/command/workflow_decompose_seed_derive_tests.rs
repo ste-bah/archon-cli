@@ -79,15 +79,16 @@ fn criteria(ids: &[&str]) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn entries_seed(
-    derived: &Derived,
-) -> (
-    &Vec<GateSeed>,
-    &Option<String>,
-    &Vec<ReplySeed>,
-    &BTreeMap<String, Vec<String>>,
+/// The fields of an acceptance `SubjectSeed::Entries`, borrowed.
+type EntriesSeed<'a> = (
+    &'a Vec<GateSeed>,
+    &'a Option<String>,
+    &'a Vec<ReplySeed>,
+    &'a BTreeMap<String, Vec<String>>,
     usize,
-) {
+);
+
+fn entries_seed(derived: &Derived) -> EntriesSeed<'_> {
     match &derived.subjects["acceptance"] {
         SubjectSeed::Entries {
             gates,

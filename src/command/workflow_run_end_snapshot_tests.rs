@@ -267,9 +267,11 @@ fn implementation_admission_routes_a_needs_remediation_reverify_to_resume() {
         )
         .unwrap();
     let v2 = WorkflowV2ResultStore::new(run_dir.join("v2"));
-    let mut original = WorkflowV2Result::default();
-    original.status = WorkflowV2Status::Accepted;
-    original.data = serde_json::json!({"outcome":"accepted"});
+    let original = WorkflowV2Result {
+        status: WorkflowV2Status::Accepted,
+        data: serde_json::json!({"outcome":"accepted"}),
+        ..Default::default()
+    };
     v2.save_call_record(&WorkflowV2CallRecord::new(
         &run.id,
         WorkflowV2HostCall {
@@ -284,10 +286,12 @@ fn implementation_admission_routes_a_needs_remediation_reverify_to_resume() {
         Vec::new(),
     ))
     .unwrap();
-    let mut review = WorkflowV2Result::default();
-    review.status = WorkflowV2Status::NeedsReview;
-    review.data = serde_json::json!({"id":"reverify-2-report", "outcome":"needs_remediation",
-        "supersedes_id":"original-report", "subjects":[{"task_id":"TASK-EX-001"}]});
+    let review = WorkflowV2Result {
+        status: WorkflowV2Status::NeedsReview,
+        data: serde_json::json!({"id":"reverify-2-report", "outcome":"needs_remediation",
+            "supersedes_id":"original-report", "subjects":[{"task_id":"TASK-EX-001"}]}),
+        ..Default::default()
+    };
     v2.save_call_record(&WorkflowV2CallRecord::new(
         &run.id,
         WorkflowV2HostCall {

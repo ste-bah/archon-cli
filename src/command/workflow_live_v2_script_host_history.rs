@@ -166,14 +166,14 @@ impl WorkflowScriptHost {
                 })
             });
         if used_missing_stdin_fallback
-            && !(archon_workflow::v2::script::landing_lineage::landing_refused(&record)
-                && record.result.data["publicationReceipt"].is_null()
-                && !later_accepted_or_published
-                && !executor.outcome_logic_holds(&record)?)
+            && (!archon_workflow::v2::script::landing_lineage::landing_refused(record)
+                || !record.result.data["publicationReceipt"].is_null()
+                || later_accepted_or_published
+                || executor.outcome_logic_holds(record)?)
         {
             return Ok(None);
         }
-        if archon_workflow::v2::script::landing_lineage::landing_refused(&record) {
+        if archon_workflow::v2::script::landing_lineage::landing_refused(record) {
             let outcome: archon_workflow::HostCommandResult =
                 serde_json::from_value(record.result.data.clone())?;
             if outcome.publication_receipt.is_none() && !later_accepted_or_published {
@@ -184,7 +184,7 @@ impl WorkflowScriptHost {
                                 .into(),
                         )
                     })?;
-                if !executor.outcome_logic_holds(&record)? {
+                if !executor.outcome_logic_holds(record)? {
                     if recorded_request.stdin.is_none() {
                         return Err(WorkflowError::StateCorrupt(format!(
                             "superseded landing refusal {} has no recorded candidate bytes",
@@ -205,7 +205,7 @@ impl WorkflowScriptHost {
         if matches!(
             record.status,
             WorkflowV2Status::Accepted | WorkflowV2Status::Noop
-        ) && !archon_workflow::v2::script::landing_lineage::landing_refused(&record)
+        ) && !archon_workflow::v2::script::landing_lineage::landing_refused(record)
             && let Some(current) = lineage.current().cloned()
         {
             // Reconcile a displaced file under the frozen chain lock before
@@ -261,7 +261,6 @@ impl WorkflowScriptHost {
             // subject. Reuse the current landing's verdict when its logic
             // still holds; otherwise judge the receipt-verified disk bytes
             // under this build without publishing them.
-            let current = current;
             if !executor.outcome_logic_holds(&current)? {
                 let (observation_key, observation) =
                     LandingRejudgeObservation::key(executor.as_ref(), &current)?;
@@ -393,10 +392,10 @@ impl WorkflowScriptHost {
             subject,
             "landing request is a superseded round; its recorded answer is replayed and nothing is published"
         );
-        self.mark_reused(&record, generation).await?;
+        self.mark_reused(record, generation).await?;
         Ok(Some(match generation {
-            Some(generation) => self.result_view_in_generation(&record, generation)?,
-            None => self.result_view(&record)?,
+            Some(generation) => self.result_view_in_generation(record, generation)?,
+            None => self.result_view(record)?,
         }))
     }
     fn rejudged_answer(

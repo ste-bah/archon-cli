@@ -236,9 +236,7 @@ pub(in crate::command::workflow_task_set) fn input_discovery_for_check(
         })
         .filter_map(|(token, base, whole)| {
             let path = Path::new(&token);
-            let Some(base) = base else {
-                return None;
-            };
+            let base = base?;
             let resolved_path = if path.is_absolute() {
                 path.to_path_buf()
             } else {

@@ -64,6 +64,8 @@ impl WorkflowReadGuard {
 
     /// The tool supplies bytes it really read, not a second host-filesystem
     /// lookup. The key includes the actual range, so a new range is never hidden.
+    // Each argument is one fact about the read the Read tool performed and passes on.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn read_result(
         &self,
         ctx: &ToolContext,

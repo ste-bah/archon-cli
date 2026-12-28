@@ -174,17 +174,17 @@ fn strip_per_attempt_entropy(text: &str) -> String {
             }
         }
         let date = current.trim_matches(|ch| matches!(ch, '[' | ']' | '(' | ')'));
-        if is_date_only(date) {
-            if let Some(next) = tokens.get(index + 1) {
-                let next_core = next
-                    .trim()
-                    .trim_matches(|ch| matches!(ch, '[' | ']' | '(' | ')'));
-                if is_clock(next_core) {
-                    out.push_str("<volatile> <time>");
-                    out.push_str(&next[next.trim().len()..]);
-                    consumed_through = index + 2;
-                    continue;
-                }
+        if is_date_only(date)
+            && let Some(next) = tokens.get(index + 1)
+        {
+            let next_core = next
+                .trim()
+                .trim_matches(|ch| matches!(ch, '[' | ']' | '(' | ')'));
+            if is_clock(next_core) {
+                out.push_str("<volatile> <time>");
+                out.push_str(&next[next.trim().len()..]);
+                consumed_through = index + 2;
+                continue;
             }
         }
         let trimmed = token.trim_end();
@@ -388,7 +388,7 @@ fn is_clock(token: &str) -> bool {
     let bytes = token.as_bytes();
     bytes.len() >= 5
         && bytes.get(2) == Some(&b':')
-        && bytes.get(0).is_some_and(u8::is_ascii_digit)
+        && bytes.first().is_some_and(u8::is_ascii_digit)
         && bytes.get(1).is_some_and(u8::is_ascii_digit)
         && (bytes.len() == 5 || (bytes.len() >= 8 && bytes.get(5) == Some(&b':')))
 }

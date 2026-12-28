@@ -133,11 +133,11 @@ pub(crate) async fn client_with(
             let _ = ack.send(());
         }
     });
-    let provider = if local && backstop.is_some() {
+    let provider = if local && let Some(local_backstop) = backstop {
         Arc::new(LocalProvider::new(
             endpoint.trim_end_matches("/v1/messages").into(),
             "fixture-model".into(),
-            backstop.unwrap(),
+            local_backstop,
             false,
         )) as Arc<dyn LlmProvider>
     } else if let Some(backstop) = backstop {

@@ -3,6 +3,9 @@ name = "archon-sdk"
 version.workspace = true
 edition.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 default = []
 # MCP transport for in-process tool registration

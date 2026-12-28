@@ -335,6 +335,17 @@ fn whole_number_match(text: &str, needle: &str) -> bool {
     })
 }
 
+/// Runner blocks, in capture order, for host inventory diagnostics. A mixed
+/// capture is not globally zero-work; each invocation still needs its inventory.
+pub fn test_work_counts(text: &str) -> Vec<u64> {
+    static RUNNING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RUNNING
+        .get_or_init(|| regex::Regex::new(r"\brunning (\d+) tests?\b").expect("static regex"))
+        .captures_iter(text)
+        .filter_map(|caps| caps.get(1)?.as_str().parse().ok())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,15 +448,4 @@ mod tests {
             Some("expected_target_files missing after implementation: src/new.rs")
         );
     }
-}
-
-/// Runner blocks, in capture order, for host inventory diagnostics. A mixed
-/// capture is not globally zero-work; each invocation still needs its inventory.
-pub fn test_work_counts(text: &str) -> Vec<u64> {
-    static RUNNING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RUNNING
-        .get_or_init(|| regex::Regex::new(r"\brunning (\d+) tests?\b").expect("static regex"))
-        .captures_iter(text)
-        .filter_map(|caps| caps.get(1)?.as_str().parse().ok())
-        .collect()
 }

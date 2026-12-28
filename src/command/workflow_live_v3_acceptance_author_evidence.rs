@@ -61,7 +61,7 @@ pub(super) async fn validate(
                     client,
                     model,
                     &site.context.repository,
-                    &site.run_dir,
+                    site.run_dir,
                     &contract,
                     &ids,
                     &runs,

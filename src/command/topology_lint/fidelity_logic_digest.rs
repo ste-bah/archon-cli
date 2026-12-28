@@ -92,7 +92,9 @@ pub const CRITIC_LOGIC_VERSION: u32 = 2;
 // #587 re-pin only: whole-set repair routing uses verified weakening evidence;
 // the critic question, reply validation and stored verdict meaning are unchanged.
 // integ-1108 (#572 S1) re-pin only: obligation_requirement_rows.rs (a module of obligation_ids.rs) is listed; it names the requirement rows that own a repair route and adds an exact-id helper; the obligation ids and texts the critic is asked, and every stored verdict meaning, are unchanged.
-pub const SOURCES_DIGEST: &str = "147efa1ecbc5f360a6594a0f15cdff36277c01386607a85da02f3ac8c1629049";
+// A clippy re-pin only, version unchanged: fidelity_audit_check.rs states `!count.is_some_and(|c| c > 0)` as `count.is_none_or(|c| c == 0)` (the same predicate) and other files take let-chains and named booleans; no question, reply validation or stored verdict meaning changed.
+// A clippy re-pin only, version unchanged: fidelity_critic.rs counts newly seen refusal classes with `filter(..).count() > 0` instead of `fold(false, ..)`; every class is still recorded and the result is the same boolean, so no question, reply validation or stored verdict meaning changed.
+pub const SOURCES_DIGEST: &str = "17b06f1cbc50e89b322610524d27721502922e503727d866a64c66b152adce83";
 
 /// Hashed, sorted: the prompt, PRD source sections, reply checks, whole-set
 /// fallback, and task-text-specific verdict reuse rules.

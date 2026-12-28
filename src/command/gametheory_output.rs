@@ -150,7 +150,7 @@ mod tests {
             archon_pipeline::runner::PipelineType::GameTheory,
         ) {
             assert!(
-                error.contains(&key),
+                error.contains(key),
                 "missing key {key} absent from {error}"
             );
         }

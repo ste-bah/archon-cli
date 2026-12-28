@@ -55,10 +55,9 @@ pub(crate) fn scan_from(command: &str, directory: &std::path::Path) -> Vec<Sibli
             } else if let Some((option, value)) = word.split_once('=')
                 && matches!(option, "-C" | "--manifest-path" | "--path")
                 && !value.is_empty()
+                && let Some(path) = at.and_then(|directory| sibling_word(value, directory))
             {
-                if let Some(path) = at.and_then(|directory| sibling_word(value, directory)) {
-                    push(&mut found, path, true);
-                }
+                push(&mut found, path, true);
             }
             if word == "<" && index + 1 < segment.len() {
                 required_indexes.push(index + 1);

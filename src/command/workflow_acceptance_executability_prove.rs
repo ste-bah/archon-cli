@@ -364,7 +364,7 @@ pub(super) async fn prove(
         // a signal there is forgotten.
         super::silent::clear(probe, &baseline.commit, contract, id);
         let moved_all = markers.moved(result, &names);
-        let moved: Vec<String> = moved_all.iter().cloned().collect();
+        let moved: Vec<String> = moved_all.to_vec();
         // Issue 328: nor did a run that failed for its host (a program that
         // could not start, a tree that did not build) fail on its own terms.
         // The executor classified the generated mutation wrapper, whose

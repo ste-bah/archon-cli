@@ -12,6 +12,11 @@ Archon changes:
   set and when the base environment is captured.
 - The command builder is split at existing impl boundaries to keep source
   files below 500 lines.
+- `src/lib.rs` allows six clippy style lints at the crate root (`manual_map`,
+  `needless_borrows_for_generic_args`, `option_as_ref_deref`,
+  `redundant_field_names`, `single_component_path_imports`,
+  `useless_conversion`) so the workspace clippy gate passes without rewriting
+  the vendored source.
 
 Other behavior and the Windows backend are unchanged.
 

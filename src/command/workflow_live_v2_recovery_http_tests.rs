@@ -67,7 +67,8 @@ impl LlmProvider for SocketTransport {
                 }
             }
         };
-        let result = match opened {
+
+        match opened {
             Ok(mut incoming) => {
                 let mut events = vec![];
                 while let Some(event) = incoming.recv().await {
@@ -80,8 +81,7 @@ impl LlmProvider for SocketTransport {
                 Ok(rx)
             }
             Err(error) => Err(error),
-        };
-        result
+        }
     }
 }
 

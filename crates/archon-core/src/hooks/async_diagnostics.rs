@@ -33,10 +33,12 @@ pub struct AsyncHookDiagnosticBatch {
     pub dropped: usize,
 }
 
+type DiagnosticObserver = std::sync::Arc<dyn Fn(AsyncHookDiagnostic) + Send + Sync>;
+
 pub(crate) struct AsyncHookDiagnosticStore {
     capacity: usize,
     state: Mutex<StoreState>,
-    observer: Mutex<Option<std::sync::Arc<dyn Fn(AsyncHookDiagnostic) + Send + Sync>>>,
+    observer: Mutex<Option<DiagnosticObserver>>,
 }
 
 #[derive(Default)]

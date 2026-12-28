@@ -74,12 +74,13 @@ impl List {
             return;
         }
         let word = std::mem::take(&mut self.word);
+        let descriptor_redirection = redirection && word.digits;
+        let grouping = matches!(&input[word.start..end], b"{" | b"}" | b"(" | b")");
+        let leading_assignment =
+            self.leading && matches!(word.assignment, Assignment::Value) && !word.command;
         if self.target {
             self.target = false;
-        } else if !(redirection && word.digits)
-            && !matches!(&input[word.start..end], b"{" | b"}" | b"(" | b")")
-            && !(self.leading && matches!(word.assignment, Assignment::Value) && !word.command)
-        {
+        } else if !(descriptor_redirection || grouping || leading_assignment) {
             // A bare `!` is a negation token, not ignorable grouping:
             // even a negated empty command fails and is never a template.
             self.leading = false;

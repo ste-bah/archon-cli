@@ -365,12 +365,11 @@ pub(super) fn freeze_outcome_decision(
         recorded_digest.unwrap_or("none"),
     );
     if !findings.is_empty() {
+        let regate = (!holds).then(|| format!("; gate logic changed, so the phase must be re-gated under current logic ({logic_text})"));
         return Ok(OverrideDecision::keep(format!(
             "judged attempt {id} has {} open finding(s){}",
             findings.len(),
-            (!holds)
-                .then(|| format!("; gate logic changed, so the phase must be re-gated under current logic ({logic_text})"))
-                .unwrap_or_default()
+            regate.unwrap_or_default()
         )));
     }
     if !holds {

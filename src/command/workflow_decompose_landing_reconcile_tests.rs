@@ -4,6 +4,9 @@
 //! the receipt.
 use super::*;
 
+// The origin-stamp tests are included under two parents (this one and the host-command
+// status tests); dropping one inclusion would delete a set of test paths, a test change.
+#[allow(clippy::duplicate_mod)]
 #[path = "workflow_decompose_origin_stamp_tests.rs"]
 mod origin_stamp;
 

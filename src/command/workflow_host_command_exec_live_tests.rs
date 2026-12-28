@@ -2,6 +2,9 @@
 
 use super::*;
 
+// The inner name is kept: renaming either module renames every test path in this file,
+// which is a test change, not a lint fix.
+#[allow(clippy::module_inception)]
 mod successor_reuse_tests {
 
     use super::*;
@@ -26,8 +29,10 @@ mod successor_reuse_tests {
             write_mode: None,
             options: Default::default(),
         };
-        let mut result = archon_workflow::WorkflowV2Result::default();
-        result.status = status;
+        let result = archon_workflow::WorkflowV2Result {
+            status,
+            ..Default::default()
+        };
         let mut record = WorkflowV2CallRecord::new("run", call, 1, "input".into(), result, vec![]);
         record.status = status;
         record.invalidated_by = invalidated.then(|| "later-call".into());

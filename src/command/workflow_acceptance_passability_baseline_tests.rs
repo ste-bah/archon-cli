@@ -387,7 +387,7 @@ fn P3_13_absent_setup_is_refuted_unless_a_covered_requirement_adds_it() {
                 "HEAD"
             )
             .is_some()
-                == !(output.contains("target named") || output.contains("file or directory")),
+                != (output.contains("target named") || output.contains("file or directory")),
             "{output}"
         );
         let name = if output.contains("Cargo.toml") {

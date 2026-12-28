@@ -410,6 +410,8 @@ pub(super) fn insert_gt_run(
     Ok(())
 }
 
+// One argument per gt_runs column written; the caller already holds each as a local.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update_gt_run_status(
     db: &DbInstance,
     run_id: &str,

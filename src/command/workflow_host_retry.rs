@@ -114,9 +114,8 @@ pub(crate) async fn controlled_by<T>(
         tokio::select! {
             biased;
             _ = poll.tick() => {
-                if let Err(error) = check() {
-                    if !transient(&error) { return Err(error); }
-                }
+                if let Err(error) = check()
+                    && !transient(&error) { return Err(error); }
             },
             result = &mut work => return result,
         }

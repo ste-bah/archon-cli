@@ -281,6 +281,8 @@ pub(super) async fn execute_specialists_real_with_options(
     Ok(outcome)
 }
 
+// The run's borrowed context, passed through from its callers; a struct would only rename it.
+#[allow(clippy::too_many_arguments)]
 async fn execute_specialist_call(
     llm: &dyn LlmClient,
     run_id: &str,

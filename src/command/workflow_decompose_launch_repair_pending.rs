@@ -58,7 +58,10 @@ impl Pending {
 /// A test hook run after the repair published, only for the task root it
 /// was set for: tests run in parallel, and another launch must never take it.
 #[cfg(test)]
-static AFTER_REAUTHOR_PUBLISHED_HOOK: std::sync::Mutex<Option<(std::path::PathBuf, fn(&Path))>> =
+type ReauthorPublishedHook = (std::path::PathBuf, fn(&Path));
+
+#[cfg(test)]
+static AFTER_REAUTHOR_PUBLISHED_HOOK: std::sync::Mutex<Option<ReauthorPublishedHook>> =
     std::sync::Mutex::new(None);
 
 #[cfg(test)]

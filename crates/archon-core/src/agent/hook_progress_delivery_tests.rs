@@ -298,10 +298,10 @@ fn async_stop(command: &str) {
             assert!(aggregate.nonblocking_errors.is_empty());
             let pid = tokio::time::timeout(Duration::from_secs(8), async {
                 loop {
-                    if let Ok(raw) = std::fs::read_to_string(dir.path().join("hook.pid")) {
-                        if let Ok(pid) = raw.trim().parse::<i32>() {
-                            break pid;
-                        }
+                    if let Ok(raw) = std::fs::read_to_string(dir.path().join("hook.pid"))
+                        && let Ok(pid) = raw.trim().parse::<i32>()
+                    {
+                        break pid;
                     }
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }

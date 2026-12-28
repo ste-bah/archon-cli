@@ -90,10 +90,10 @@ pub(crate) fn runtime_config(
         if llm.provider == "openai" {
             llm.openai.base_url = binding.base_url.clone();
         }
-        if llm.provider == "local" {
-            if let Some(endpoint) = &binding.base_url {
-                llm.local.base_url = endpoint.clone();
-            }
+        if llm.provider == "local"
+            && let Some(endpoint) = &binding.base_url
+        {
+            llm.local.base_url = endpoint.clone();
         }
         llm.provider_environment
             .insert(llm.provider.clone(), binding);

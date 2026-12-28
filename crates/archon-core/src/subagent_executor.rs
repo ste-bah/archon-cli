@@ -77,6 +77,9 @@ mod run_runner;
 ///
 /// This is populated by `Agent::new` and installed into the process
 /// global executor slot via `archon_tools::subagent_executor::install_subagent_executor`.
+/// Provider (input, output) token counts for one subagent run, where reported.
+type TokenUsage = (Option<u64>, Option<u64>);
+
 pub struct AgentSubagentExecutor {
     client: Arc<dyn LlmProvider>,
     tool_registry: ToolRegistry,
@@ -116,7 +119,7 @@ pub struct AgentSubagentExecutor {
     /// deciding whether to call `save_agent_memory`.
     memory_cache: Arc<Mutex<HashMap<String, MemoryMeta>>>,
     /// Provider usage captured before `handle_inner_complete` removes progress.
-    usage_cache: Arc<Mutex<HashMap<String, (Option<u64>, Option<u64>)>>>,
+    usage_cache: Arc<Mutex<HashMap<String, TokenUsage>>>,
     /// Awaitable admission control for foreground/awaited subagent runs.
     ///
     /// `SubagentManager::register_with_id` still enforces the configured

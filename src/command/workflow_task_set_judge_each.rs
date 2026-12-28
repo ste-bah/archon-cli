@@ -32,24 +32,23 @@ pub(crate) const NOT_JUDGED_CALL: &str = "acceptance-judge-not-judged:";
 /// `roots` with the repository commit resolved when it is not given.
 pub(super) fn with_commit(roots: &JudgeRoots) -> JudgeRoots {
     let mut resolved_roots = roots.clone();
-    if resolved_roots.repository_commit.is_none() {
-        if let Some(repository) = resolved_roots
+    if resolved_roots.repository_commit.is_none()
+        && let Some(repository) = resolved_roots
             .repository
             .as_deref()
             .and_then(|path| path.canonicalize().ok())
-        {
-            let output = archon_shell::spawn::command("git")
-                .arg("-C")
-                .arg(repository)
-                .args(["rev-parse", "HEAD"])
-                .output();
-            resolved_roots.repository_commit = output.ok().and_then(|output| {
-                output
-                    .status
-                    .success()
-                    .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            });
-        }
+    {
+        let output = archon_shell::spawn::command("git")
+            .arg("-C")
+            .arg(repository)
+            .args(["rev-parse", "HEAD"])
+            .output();
+        resolved_roots.repository_commit = output.ok().and_then(|output| {
+            output
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        });
     }
     resolved_roots
 }

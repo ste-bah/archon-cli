@@ -184,7 +184,7 @@ fn remediation_subjects(
             .chain(&contract.supplementary)
             .find(|entry| entry.id == check.check_id)
         {
-            let route = check.remediation_route.unwrap_or_else(|| {
+            let route = check.remediation_route.unwrap_or({
                 if check.setup_failure || (!check.real_failure && !check.findings.is_empty()) {
                     RemediationRoute::Check
                 } else {

@@ -241,10 +241,12 @@ pub(super) fn fixture_with_prd(prd_text: &str) -> Fixture {
     )
     .unwrap();
     let v2 = WorkflowV2ResultStore::new(store.run_dir(&completed.id).join("v2"));
-    let mut result = WorkflowV2Result::default();
-    result.status = WorkflowV2Status::Accepted;
-    result.summary = "prior accepted report".into();
-    result.data = serde_json::json!({"outcome":"accepted"});
+    let result = WorkflowV2Result {
+        status: WorkflowV2Status::Accepted,
+        summary: "prior accepted report".into(),
+        data: serde_json::json!({"outcome":"accepted"}),
+        ..Default::default()
+    };
     v2.save_call_record(&WorkflowV2CallRecord::new(
         &completed.id,
         WorkflowV2HostCall {
@@ -393,8 +395,7 @@ async fn defective_body_is_a_finding_that_pauses_and_creates_a_ledger() {
     let state_path = fixture.store.run_dir(&fixture.run_id).join("state.json");
     let state_before = std::fs::read(&state_path).unwrap();
     println!(
-        "EVIDENCE reverify defective_body BEFORE: task={} bytes={} run=Completed ledger_present=false",
-        "TASK-X-010",
+        "EVIDENCE reverify defective_body BEFORE: task=TASK-X-010 bytes={} run=Completed ledger_present=false",
         defective.len()
     );
     let binary = archon_binary();

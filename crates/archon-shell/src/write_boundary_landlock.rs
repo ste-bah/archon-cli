@@ -264,7 +264,7 @@ impl LandlockSandbox {
             const READ_FILE: u64 = 1 << 2;
             const READ_DIR: u64 = 1 << 3;
             let grants = plan(denied, &[]);
-            return Ok(Self {
+            Ok(Self {
                 ruleset: std::sync::Arc::new(sys::ruleset_rights(
                     &grants,
                     // REFER is denied even when omitted from handled rights.
@@ -275,7 +275,7 @@ impl LandlockSandbox {
                 )?),
                 private_temp: None,
                 grants: grants.len(),
-            });
+            })
         }
         #[cfg(not(target_os = "linux"))]
         {

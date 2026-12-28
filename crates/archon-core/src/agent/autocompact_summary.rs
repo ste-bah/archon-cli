@@ -217,6 +217,7 @@ async fn generate_summary_single_pass(
     ))
 }
 
+#[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
 fn bound_summary_request_messages(
     messages: Vec<archon_context::messages::ContextMessage>,
 ) -> Result<Vec<serde_json::Value>, CompactionError> {
@@ -258,6 +259,7 @@ fn bound_summary_request_messages(
     Ok(request_messages)
 }
 
+#[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
 fn serialized_summary_request_len(
     messages: &[serde_json::Value],
 ) -> Result<usize, CompactionError> {
@@ -266,6 +268,7 @@ fn serialized_summary_request_len(
         .map_err(|error| CompactionError::InvalidSummary(error.to_string()))
 }
 
+#[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
 fn serialized_summary_request_overhead(
     messages: &[serde_json::Value],
 ) -> Result<usize, CompactionError> {

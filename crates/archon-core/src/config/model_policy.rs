@@ -55,6 +55,31 @@ pub fn token_cost(rates: Option<[f64; 2]>, input: u64, output: u64) -> Option<f6
     cost.is_finite().then_some(cost)
 }
 
+/// Shipped exact-model rates come from the shared cost table.
+pub fn default_model_prices() -> BTreeMap<String, [f64; 2]> {
+    crate::cost_table::built_in_prices()
+        .map(|(model, pricing)| {
+            (
+                model.to_string(),
+                [pricing.input_per_mtok, pricing.output_per_mtok],
+            )
+        })
+        .collect()
+}
+
+/// User entries replace individual models while retaining unlisted defaults.
+pub(super) fn deserialize_model_prices<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<String, [f64; 2]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let overrides = <BTreeMap<String, [f64; 2]> as serde::Deserialize>::deserialize(deserializer)?;
+    let mut prices = default_model_prices();
+    prices.extend(overrides);
+    Ok(prices)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,29 +154,4 @@ mod tests {
             assert_eq!(token_cost(Some(rates), 1, 1), None);
         }
     }
-}
-
-/// Shipped exact-model rates come from the shared cost table.
-pub fn default_model_prices() -> BTreeMap<String, [f64; 2]> {
-    crate::cost_table::built_in_prices()
-        .map(|(model, pricing)| {
-            (
-                model.to_string(),
-                [pricing.input_per_mtok, pricing.output_per_mtok],
-            )
-        })
-        .collect()
-}
-
-/// User entries replace individual models while retaining unlisted defaults.
-pub(super) fn deserialize_model_prices<'de, D>(
-    deserializer: D,
-) -> Result<BTreeMap<String, [f64; 2]>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let overrides = <BTreeMap<String, [f64; 2]> as serde::Deserialize>::deserialize(deserializer)?;
-    let mut prices = default_model_prices();
-    prices.extend(overrides);
-    Ok(prices)
 }

@@ -81,7 +81,7 @@ impl WorkflowV2ResultStore {
         if !first_write {
             return;
         }
-        let Some(record) = super::super::store_file::read_store_file(&path)
+        let Some(record) = super::super::store_file::read_store_file(path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<super::WorkflowV2CallRecord>(&bytes).ok())
         else {

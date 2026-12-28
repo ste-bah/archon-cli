@@ -108,7 +108,7 @@ fn a_separate_project_copy_keeps_its_real_top_level_path_inside_the_tree() {
     )
     .unwrap();
 
-    let copy = HermeticCopy::at(&destination.path(), &repository, &project, None, &commit).unwrap();
+    let copy = HermeticCopy::at(destination.path(), &repository, &project, None, &commit).unwrap();
     assert_eq!(copy.project, copy.root.join("project"));
     assert!(!copy.repository.join("nested/project").exists());
     let layout = copy.layout();

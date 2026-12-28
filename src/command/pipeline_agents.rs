@@ -317,7 +317,7 @@ mod tests {
         .to_string();
         for key in missing {
             assert!(
-                error.contains(&key),
+                error.contains(key),
                 "missing key {key} must be reported: {error}"
             );
         }

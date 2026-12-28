@@ -204,6 +204,8 @@ impl FakeProvider {
     }
 }
 
+// Test server: one borrowed handle per piece of shared fixture state.
+#[allow(clippy::too_many_arguments)]
 fn serve_connection(
     stream: &mut std::net::TcpStream,
     counts: &Counts,

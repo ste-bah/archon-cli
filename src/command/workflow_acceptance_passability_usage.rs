@@ -457,22 +457,21 @@ fn json_names(path: &Path, names: &mut BTreeSet<String>) -> Option<()> {
 fn script_names(path: &Path, names: &mut BTreeSet<String>) -> Option<()> {
     let text = std::fs::read_to_string(path).ok()?;
     let value = toml::from_str::<toml::Value>(&text).ok()?;
-    for key in ["scripts"] {
-        if let Some(scripts) = value
-            .get("project")
-            .and_then(|project| project.get(key))
-            .and_then(toml::Value::as_table)
-        {
-            names.extend(scripts.keys().cloned());
-        }
-        if let Some(scripts) = value
-            .get("tool")
-            .and_then(|tool| tool.get("poetry"))
-            .and_then(|poetry| poetry.get(key))
-            .and_then(toml::Value::as_table)
-        {
-            names.extend(scripts.keys().cloned());
-        }
+    let key = "scripts";
+    if let Some(scripts) = value
+        .get("project")
+        .and_then(|project| project.get(key))
+        .and_then(toml::Value::as_table)
+    {
+        names.extend(scripts.keys().cloned());
+    }
+    if let Some(scripts) = value
+        .get("tool")
+        .and_then(|tool| tool.get("poetry"))
+        .and_then(|poetry| poetry.get(key))
+        .and_then(toml::Value::as_table)
+    {
+        names.extend(scripts.keys().cloned());
     }
     Some(())
 }

@@ -366,9 +366,9 @@ async fn workflow_read_guard_cyclic_cached_searches_reach_the_hard_ceiling() {
     let ctx = context_with(dir.path(), hard);
     let search =
         |i: usize| json!({"path":path,"pattern":words[i % words.len()],"output_mode":"content"});
-    for i in 0..words.len() {
+    for (i, word) in words.iter().enumerate() {
         let first = execute(&GrepTool, search(i), &ctx).await;
-        assert!(first.content.contains(&words[i]), "{}", first.content);
+        assert!(first.content.contains(word), "{}", first.content);
     }
     for i in 0..words.len() {
         let repeated = execute(&GrepTool, search(i), &ctx).await;

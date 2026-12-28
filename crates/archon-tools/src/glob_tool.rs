@@ -166,7 +166,7 @@ async fn bounded_glob_with_state_roots(
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
     let fixed_prefix = prefix::fixed_prefix(&full);
     let fs = ctx.fs();
-    let (global_ignores, _) = ignore::gitignore::GitignoreBuilder::new(&base).build_global();
+    let (global_ignores, _) = ignore::gitignore::GitignoreBuilder::new(base).build_global();
     let inherited_ignores = ancestor_ignores(base, ctx).await;
     let mut pending = vec![(base.to_path_buf(), inherited_ignores)];
     let mut seen = std::collections::BTreeSet::new();
@@ -238,12 +238,11 @@ async fn bounded_glob_with_state_roots(
             }
             let run_store = ctx.run_store.as_ref();
             let matches_path = matcher.matches_path(&path);
-            if matches_path {
-                if let Ok(canonical) = resolve_existing_path(&path.to_string_lossy(), ctx) {
-                    if !run_store.is_some_and(|store| store.holds_host_records(&canonical)) {
-                        matches.push(path.clone());
-                    }
-                }
+            if matches_path
+                && let Ok(canonical) = resolve_existing_path(&path.to_string_lossy(), ctx)
+                && !run_store.is_some_and(|store| store.holds_host_records(&canonical))
+            {
+                matches.push(path.clone());
             }
             if is_dir {
                 if !fixed_prefix.starts_with(&path) && !path.starts_with(&fixed_prefix) {
@@ -302,13 +301,11 @@ async fn ancestor_ignores(
     };
 
     let mut ignores = Vec::new();
-    if let Some(boundary) = repository_boundary {
-        if let Some(exclude_path) = repository_exclude_path(&boundary, fs.as_ref()).await {
-            if let Some(matcher) = read_ignore_matcher(&exclude_path, &boundary, fs.as_ref()).await
-            {
-                ignores.push(matcher);
-            }
-        }
+    if let Some(boundary) = repository_boundary
+        && let Some(exclude_path) = repository_exclude_path(&boundary, fs.as_ref()).await
+        && let Some(matcher) = read_ignore_matcher(&exclude_path, &boundary, fs.as_ref()).await
+    {
+        ignores.push(matcher);
     }
     for dir in selected {
         for name in [".gitignore", ".ignore"] {

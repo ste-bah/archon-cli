@@ -48,7 +48,7 @@ impl archon_workflow::WorkflowLlmClient for Judge {
             .expect("the re-author request includes its entry");
         let replacement = "test -f absent";
         Ok(WorkflowAgentOutcome {
-            content: crate::command::workflow_task_set::reauthor::test_client::command_entry(&entry, &replacement),
+            content: crate::command::workflow_task_set::reauthor::test_client::command_entry(&entry, replacement),
             stop_reason: Some("end_turn".into()),
             ..WorkflowAgentOutcome::default()
         })
@@ -398,7 +398,7 @@ async fn a_script_invocation_with_external_parser_output_stays_on_the_judge_path
     let repairs = archon_workflow::v2::acceptance_stage::latest_round_record(
         &fixture.store.run_dir(&fixture.run_id),
     ).unwrap().unwrap().0.contract_repairs;
-    assert!(repairs.iter().all(|repair| repair.repaired == false));
+    assert!(repairs.iter().all(|repair| !repair.repaired));
 }
 
 #[tokio::test]

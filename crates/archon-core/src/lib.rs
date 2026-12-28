@@ -65,6 +65,8 @@ pub mod url_redact;
 /// Re-export from archon-tools so downstream crates can use `archon_core::task_manager`.
 pub use archon_tools::task_manager;
 
+pub use tasks::{Task, TaskError, TaskEvent, TaskId, TaskState};
+
 #[cfg(test)]
 pub(crate) mod test_support {
     use archon_tools::tool::ToolContext;
@@ -85,5 +87,3 @@ pub(crate) mod test_support {
         }
     }
 }
-
-pub use tasks::{Task, TaskError, TaskEvent, TaskId, TaskState};

@@ -21,8 +21,7 @@ fn complete_json_object_end(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut stack = Vec::new();
     let (mut quoted, mut escaped) = (false, false);
-    for index in start..bytes.len() {
-        let byte = bytes[index];
+    for (index, &byte) in bytes.iter().enumerate().skip(start) {
         if quoted {
             if escaped {
                 escaped = false;
@@ -187,9 +186,9 @@ pub(crate) fn reply_blocks_with_markers(content: &str, markers: &[String]) -> Ve
             continue;
         }
         let mut close = None;
-        for j in i + 1..lines.len() {
-            let spaces = lines[j].2.chars().take_while(|c| *c == ' ').count();
-            let suffix = &lines[j].2[spaces..];
+        for (j, line) in lines.iter().enumerate().skip(i + 1) {
+            let spaces = line.2.chars().take_while(|c| *c == ' ').count();
+            let suffix = &line.2[spaces..];
             let ticks = suffix.bytes().take_while(|b| *b == b'`').count();
             if spaces <= 3
                 && ticks >= fence_len
@@ -337,9 +336,7 @@ pub(crate) fn resolve_command_block_with_markers(
             "acceptance entry {id} check.command_block must be boolean true"
         ));
     }
-    let Some(block) = checks.first() else {
-        return None;
-    };
+    let block = checks.first()?;
     if block.content.trim().is_empty() {
         return Some(format!("acceptance entry {id} check block is empty"));
     }

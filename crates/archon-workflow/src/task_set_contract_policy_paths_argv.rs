@@ -245,13 +245,17 @@ pub(super) fn path_operands(segment: &[String], operators: &[bool]) -> Vec<Strin
         return paths;
     }
     if matches!(name, "test" | "[" | "[[") {
-        paths.extend(arguments.windows(2).filter_map(|pair| {
-            matches!(
-                pair[0].as_str(),
-                "-e" | "-f" | "-d" | "-r" | "-s" | "-x" | "-L" | "-h"
-            )
-            .then(|| pair[1].clone())
-        }));
+        paths.extend(
+            arguments
+                .windows(2)
+                .filter(|&pair| {
+                    matches!(
+                        pair[0].as_str(),
+                        "-e" | "-f" | "-d" | "-r" | "-s" | "-x" | "-L" | "-h"
+                    )
+                })
+                .map(|pair| pair[1].clone()),
+        );
         return paths;
     }
     if !matches!(

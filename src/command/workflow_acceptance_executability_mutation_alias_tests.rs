@@ -12,14 +12,14 @@ fn repository_alias_input_moves_and_restores_at_its_canonical_copy_path() {
     let move_path = copy_root.join("tests/focused.rs");
     std::fs::write(&move_path, "focused").unwrap();
     std::os::unix::fs::symlink(
-        &copy_root.join("tests"),
+        copy_root.join("tests"),
         parent.path().join("repository-alias"),
     )
     .unwrap();
     let markers = Markers::new();
     let script = super::wrapper_script::wrap_with_paths(
         "test -e ../repository-alias/focused.rs",
-        &[named.clone()],
+        std::slice::from_ref(&named),
         &[move_path.to_string_lossy().into_owned()],
         &[Some(copy_root.to_string_lossy().into_owned())],
         &[],
@@ -48,7 +48,7 @@ fn swapping_the_repository_alias_during_the_check_cannot_redirect_restore() {
     std::fs::write(&move_path, "copy original").unwrap();
     std::fs::write(decoy.join("focused.rs"), "decoy original").unwrap();
     let alias = parent.path().join("repository-alias");
-    std::os::unix::fs::symlink(&copy_root.join("tests"), &alias).unwrap();
+    std::os::unix::fs::symlink(copy_root.join("tests"), &alias).unwrap();
     let markers = Markers::new();
     let command = format!(
         "rm ../repository-alias; ln -s '{}' ../repository-alias; test -e ../repository-alias/focused.rs",
@@ -92,7 +92,7 @@ fn a_symlink_planted_on_the_canonical_copy_path_is_refused() {
     let markers = Markers::new();
     let script = super::wrapper_script::wrap_with_paths(
         "false",
-        &[named.clone()],
+        std::slice::from_ref(&named),
         &[move_path.to_string_lossy().into_owned()],
         &[Some(copy_root.to_string_lossy().into_owned())],
         &[],
@@ -100,7 +100,7 @@ fn a_symlink_planted_on_the_canonical_copy_path_is_refused() {
     );
     let ran = sh(&project, &script);
     assert_eq!(ran.exit_code, Some(1));
-    assert!(markers.moved(&ran, &[named.clone()]).is_empty());
+    assert!(markers.moved(&ran, std::slice::from_ref(&named)).is_empty());
     assert_eq!(
         markers
             .move_states(&ran, &[named])
@@ -141,14 +141,14 @@ fn replacing_the_copy_root_with_an_outside_symlink_refuses_move_and_restore() {
     );
     let script = super::wrapper_script::wrap_with_paths(
         &command,
-        &[named.clone()],
+        std::slice::from_ref(&named),
         &[move_path.to_string_lossy().into_owned()],
         &[Some(copy_root.to_string_lossy().into_owned())],
         &[],
         &markers,
     );
     let ran = sh(&project, &script);
-    assert_eq!(markers.moved(&ran, &[named.clone()]).len(), 1);
+    assert_eq!(markers.moved(&ran, std::slice::from_ref(&named)).len(), 1);
     assert!(!markers.restored_all(&ran));
     assert_eq!(
         std::fs::read_to_string(outside.join("focused.rs")).unwrap(),
@@ -183,14 +183,14 @@ fn replacing_an_ancestor_of_the_copy_root_with_an_outside_symlink_is_refused() {
     );
     let script = super::wrapper_script::wrap_with_paths(
         &command,
-        &[named.clone()],
+        std::slice::from_ref(&named),
         &[move_path.to_string_lossy().into_owned()],
         &[Some(copy_root.to_string_lossy().into_owned())],
         &[],
         &markers,
     );
     let ran = sh(&project, &script);
-    assert_eq!(markers.moved(&ran, &[named.clone()]).len(), 1);
+    assert_eq!(markers.moved(&ran, std::slice::from_ref(&named)).len(), 1);
     assert!(!markers.restored_all(&ran));
     assert_eq!(
         std::fs::read_to_string(outside.join("focused.rs")).unwrap(),

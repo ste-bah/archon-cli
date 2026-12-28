@@ -34,7 +34,7 @@ fn evidence_283_save_migrates_flat_archive_and_preserves_superseded_record() {
         .join("legacy.json");
     let separately_read = std::fs::read(&item_archive).unwrap();
     let saved_current: WorkflowV2BranchOutcome = serde_json::from_slice(
-        &std::fs::read(&v2.branch_outcome_path(CALL, &replacement.item_id)).unwrap(),
+        &std::fs::read(v2.branch_outcome_path(CALL, &replacement.item_id)).unwrap(),
     )
     .unwrap();
     assert!(!flat_archive.exists());

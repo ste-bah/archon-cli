@@ -63,7 +63,7 @@ async fn assert_real_repository_sibling_is_moved_in_scratch(
     let copies = tempfile::tempdir().unwrap();
     let resume = crate::command::workflow_freeze_budget::FreezeResume::staged("freeze-acceptance");
     let probe = HostProbe::for_reverify_with_limits(
-        &project,
+        project,
         &trees.set.tasks,
         archon_tools::workflow_resource_env::CargoResourceLimits::default(),
         &resume,

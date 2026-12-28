@@ -97,10 +97,13 @@ pub(crate) async fn hold_before_call(call_id: &str, command_id: Option<&str>) {
     let _ = (call_id, command_id);
 }
 
+/// Bytes a test writes over a path at a seam, keyed by call id.
 #[cfg(test)]
-static AFTER_REJUDGE_MUTATIONS: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::HashMap<String, (std::path::PathBuf, Vec<u8>)>>,
-> = std::sync::OnceLock::new();
+type FileMutations =
+    std::sync::Mutex<std::collections::HashMap<String, (std::path::PathBuf, Vec<u8>)>>;
+
+#[cfg(test)]
+static AFTER_REJUDGE_MUTATIONS: std::sync::OnceLock<FileMutations> = std::sync::OnceLock::new();
 
 #[cfg(test)]
 pub(crate) fn mutate_after_landing_rejudge(
@@ -129,14 +132,12 @@ pub(crate) fn apply_after_landing_rejudge(call_id: &str) -> std::io::Result<()> 
 }
 
 #[cfg(test)]
-static AFTER_LANDING_RESTORE_MUTATIONS: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::HashMap<String, (std::path::PathBuf, Vec<u8>)>>,
-> = std::sync::OnceLock::new();
+static AFTER_LANDING_RESTORE_MUTATIONS: std::sync::OnceLock<FileMutations> =
+    std::sync::OnceLock::new();
 
 #[cfg(test)]
-static BEFORE_LANDING_REJUDGE_MUTATIONS: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::HashMap<String, (std::path::PathBuf, Vec<u8>)>>,
-> = std::sync::OnceLock::new();
+static BEFORE_LANDING_REJUDGE_MUTATIONS: std::sync::OnceLock<FileMutations> =
+    std::sync::OnceLock::new();
 
 #[cfg(test)]
 static BEFORE_LANDING_RESTORE_CHECKS: std::sync::OnceLock<
@@ -144,9 +145,8 @@ static BEFORE_LANDING_RESTORE_CHECKS: std::sync::OnceLock<
 > = std::sync::OnceLock::new();
 
 #[cfg(test)]
-static BEFORE_LANDING_RESTORE_MUTATIONS: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::HashMap<String, (std::path::PathBuf, Vec<u8>)>>,
-> = std::sync::OnceLock::new();
+static BEFORE_LANDING_RESTORE_MUTATIONS: std::sync::OnceLock<FileMutations> =
+    std::sync::OnceLock::new();
 
 #[cfg(test)]
 pub(crate) fn assert_evidence_before_landing_restore(call_id: &str, path: std::path::PathBuf) {

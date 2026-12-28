@@ -54,6 +54,8 @@ impl StagingPause {
     /// record. Stale staging that cannot be cleared pauses the run naming its
     /// path. A residue record that cannot be written retains its typed I/O cause
     /// so transient failures heal before a child runs; unsafe residue pauses.
+    // The closure in the body holds a test-only fault hook (`#[cfg(test)]`); outside tests it wraps one call.
+    #[cfg_attr(not(test), allow(clippy::redundant_closure_call))]
     pub(crate) fn prepare(
         &self,
         run_root: &Path,

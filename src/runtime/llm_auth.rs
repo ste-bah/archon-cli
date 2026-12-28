@@ -9,6 +9,9 @@ use archon_llm::auth::{AuthError, AuthProvider, resolve_auth_with_keys};
 /// credential that resolves is used in both modes; with the default, a missing
 /// one is the same error as before, and every other failure stays an error.
 /// `auth_token` is `ANTHROPIC_AUTH_TOKEN`, which callers read from the process.
+// AuthError is archon_llm's public error (144 bytes); archon-llm allows result_large_err
+// workspace-wide (Cargo.toml [workspace.lints.clippy]) and this re-export keeps its type.
+#[allow(clippy::result_large_err)]
 pub(crate) fn resolve_configured_auth(
     api: &ApiConfig,
     env_vars: &ArchonEnvVars,

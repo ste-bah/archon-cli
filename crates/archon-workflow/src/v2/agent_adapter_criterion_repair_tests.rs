@@ -110,9 +110,11 @@ async fn read_only_request_with_claimed_criteria_is_left_untouched() {
     request.role = "reviewer".to_string();
     request.target_files.clear();
 
-    let mut read_only_result = WorkflowV2Result::default();
-    read_only_result.status = WorkflowV2Status::NeedsReview;
-    read_only_result.summary = "criteria need more evidence".to_string();
+    let read_only_result = WorkflowV2Result {
+        status: WorkflowV2Status::NeedsReview,
+        summary: "criteria need more evidence".to_string(),
+        ..WorkflowV2Result::default()
+    };
     let original = read_only_result.clone();
     let client = CriterionRepairClient {
         outputs: Mutex::new(vec![serde_json::to_string(&read_only_result).unwrap()]),
@@ -132,9 +134,11 @@ async fn read_only_request_with_claimed_criteria_is_left_untouched() {
 async fn honest_needs_review_without_criteria_passes_through_unchanged() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().display().to_string();
-    let mut review = WorkflowV2Result::default();
-    review.status = WorkflowV2Status::NeedsReview;
-    review.summary = "review required because evidence remains incomplete".to_string();
+    let review = WorkflowV2Result {
+        status: WorkflowV2Status::NeedsReview,
+        summary: "review required because evidence remains incomplete".to_string(),
+        ..WorkflowV2Result::default()
+    };
     let original = review.clone();
     let client = CriterionRepairClient {
         outputs: Mutex::new(vec![serde_json::to_string(&review).unwrap()]),
@@ -251,10 +255,12 @@ async fn a_noop_without_criterion_results_gets_a_repair_turn() {
 async fn honest_blocked_reply_without_criteria_passes_through_unchanged() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().display().to_string();
-    let mut blocked = WorkflowV2Result::default();
-    blocked.status = WorkflowV2Status::Blocked;
-    blocked.summary = "blocked on an external dependency".to_string();
-    blocked.data = serde_json::json!({"blocker": "dependency is unavailable"});
+    let mut blocked = WorkflowV2Result {
+        status: WorkflowV2Status::Blocked,
+        summary: "blocked on an external dependency".to_string(),
+        data: serde_json::json!({"blocker": "dependency is unavailable"}),
+        ..WorkflowV2Result::default()
+    };
     blocked.residual_gaps.push(WorkflowV2ResidualGap {
         id: "gap-x-001".to_string(),
         description: "dependency evidence is missing".to_string(),

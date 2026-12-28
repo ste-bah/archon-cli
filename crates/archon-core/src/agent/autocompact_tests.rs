@@ -6,7 +6,7 @@ fn post_content_provider_error_is_redacted_before_becoming_an_llm_error() {
     let error = super::super::autocompact::classify_stream_error(
         "test",
         "overloaded_error",
-        &format!("api_key={fake_key}"),
+        format!("api_key={fake_key}"),
     );
     let displayed = error.to_string();
     println!(

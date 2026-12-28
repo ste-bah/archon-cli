@@ -73,7 +73,7 @@ fn a_fifo_in_the_archive_is_skipped_unread_and_reported() {
     let (_temp, v2, archive) = archived_run();
     let fifo = archive.join("planted.json");
     mkfifo(&fifo);
-    assert_skipped(v2, &fifo, &[fifo.clone()]);
+    assert_skipped(v2, &fifo, std::slice::from_ref(&fifo));
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn a_link_to_a_fifo_in_the_archive_is_skipped_unread_and_reported() {
     mkfifo(&fifo);
     let link = archive.join("linked.json");
     std::os::unix::fs::symlink(&fifo, &link).unwrap();
-    assert_skipped(v2, &link, &[fifo.clone()]);
+    assert_skipped(v2, &link, std::slice::from_ref(&fifo));
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn a_fifo_current_slot_reads_as_no_outcome_and_is_reported() {
     let slot = v2.branch_outcome_path(CALL, &item("T-B").id);
     mkfifo(&slot);
     let reader = v2.clone();
-    let (loaded, warnings) = bounded(&[slot.clone()], move || {
+    let (loaded, warnings) = bounded(std::slice::from_ref(&slot), move || {
         let one = reader.load_branch_outcome(CALL, &item("T-B").id).unwrap();
         let all = reader.load_branch_outcomes_for_call(CALL).unwrap().len();
         (one.is_none(), all)
@@ -140,7 +140,7 @@ fn a_fifo_current_slot_reads_as_no_outcome_and_is_reported() {
     assert!(warnings.name(&slot), "{:?}", warnings.lines());
     // A save over it never reads it, and moves it out of the slot.
     let saver = v2.clone();
-    let (saved, _) = bounded(&[slot.clone()], move || {
+    let (saved, _) = bounded(std::slice::from_ref(&slot), move || {
         let outcome = outcome("T-B", WorkflowV2Status::Accepted, "H3", false);
         saver.save_branch_outcome(CALL, &outcome).map(|_| ())
     });
@@ -159,7 +159,9 @@ fn a_fifo_in_a_calls_history_never_blocks_its_lookups() {
     let fifo = history.join("planted.json");
     mkfifo(&fifo);
     let reader = v2.clone();
-    let (attempt, warnings) = bounded(&[fifo.clone()], move || reader.next_attempt("call-x"));
+    let (attempt, warnings) = bounded(std::slice::from_ref(&fifo), move || {
+        reader.next_attempt("call-x")
+    });
     attempt.unwrap();
     assert!(warnings.name(&fifo), "{:?}", warnings.lines());
 }
@@ -173,7 +175,7 @@ fn a_fifo_call_slot_is_quarantined_unread() {
     std::fs::create_dir_all(slot.parent().unwrap()).unwrap();
     mkfifo(&slot);
     let reader = v2.clone();
-    let (healed, _) = bounded(&[slot.clone()], move || {
+    let (healed, _) = bounded(std::slice::from_ref(&slot), move || {
         reader
             .load_call_slot_healing("call-y")
             .map(|slot| format!("{slot:?}"))

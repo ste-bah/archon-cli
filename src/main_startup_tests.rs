@@ -1,18 +1,11 @@
 use std::cell::RefCell;
 use std::future::{Future, pending};
-use std::sync::Arc;
-use std::task::{Context, Poll, Wake, Waker};
-
-struct NoopWake;
-impl Wake for NoopWake {
-    fn wake(self: Arc<Self>) {}
-}
+use std::task::{Context, Poll, Waker};
 
 fn poll_once<T>(future: impl Future<Output = T>) -> Poll<T> {
-    let waker = Waker::from(Arc::new(NoopWake));
     std::pin::pin!(future)
         .as_mut()
-        .poll(&mut Context::from_waker(&waker))
+        .poll(&mut Context::from_waker(Waker::noop()))
 }
 
 #[test]

@@ -114,8 +114,7 @@ async fn a_pending_skeleton_that_does_not_match_its_lock_stays_refused() {
         &set.prd,
         &set.tasks,
     )
-    .err()
-    .expect("launch refuses skeleton bytes that do not match their lock")
+    .expect_err("launch refuses skeleton bytes that do not match their lock")
     .to_string();
     assert!(launch.contains("does not verify"), "{launch}");
 
@@ -130,8 +129,7 @@ async fn a_pending_skeleton_that_does_not_match_its_lock_stays_refused() {
     let client = accept_all("jq -e '.a == true' out.json");
     let reauthor = reauthor_and_republish(&client, request(&set, &named), &scope(&set))
         .await
-        .err()
-        .expect("per-check repair refuses the mismatched skeleton")
+        .expect_err("per-check repair refuses the mismatched skeleton")
         .to_string();
     assert!(reauthor.contains("does not verify"), "{reauthor}");
 }

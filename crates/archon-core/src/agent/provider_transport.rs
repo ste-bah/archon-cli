@@ -69,6 +69,7 @@ fn summary_idle() -> std::time::Duration {
     })
 }
 
+#[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
 pub(super) async fn open_summary(
     provider: &dyn LlmProvider,
     request: LlmRequest,
