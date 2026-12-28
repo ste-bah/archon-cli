@@ -6,9 +6,9 @@ use archon_core::config::ArchonConfig;
 use archon_core::env_vars::ArchonEnvVars;
 
 use crate::cli_args::{
-    AcpArgs, AgentInfoArgs, AgentListArgs, AgentSearchArgs, DraftArgs, GametheoryArgs,
-    IdeStdioArgs, RunAgentAsyncArgs, ServeArgs, TaskCancelArgs, TaskEventsArgs, TaskListArgs,
-    TaskResultArgs, TaskStatusArgs, UpdateArgs, WebArgs,
+    AcpArgs, AgentInfoArgs, AgentListArgs, AgentSearchArgs, CorpusIndexArgs, DraftArgs,
+    GametheoryArgs, IdeStdioArgs, RunAgentAsyncArgs, ServeArgs, TaskCancelArgs, TaskEventsArgs,
+    TaskListArgs, TaskResultArgs, TaskStatusArgs, UpdateArgs, WebArgs,
 };
 use crate::cli_args::{AuthArgs, AuthProviderKind, AuthSubcommand, Cli, Commands};
 
@@ -64,6 +64,7 @@ pub(crate) async fn handle_subcommand(
         }
         command @ (Commands::Kb { .. }
         | Commands::Docs { .. }
+        | Commands::CorpusIndex(_)
         | Commands::Video { .. }
         | Commands::Trading { .. }
         | Commands::Prov { .. }
@@ -319,6 +320,9 @@ async fn handle_data_command(
         // group needs the env vars the auth layer reads.
         Commands::Docs { action } => {
             crate::command::docs::handle_docs_command(action, config, env_vars).await
+        }
+        Commands::CorpusIndex(CorpusIndexArgs { action }) => {
+            crate::command::corpus_index::handle_corpus_index_command(action).await
         }
         Commands::Video { action } => crate::command::video::handle_video_command(action).await,
         Commands::Trading { action } => crate::command::trading::handle_trading_command(&action),

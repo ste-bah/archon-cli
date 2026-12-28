@@ -193,6 +193,13 @@ pub struct DocsVectorMigrateArgs {
 }
 
 #[derive(Args, Debug, Clone)]
+pub struct DocsVectorPruneArgs {
+    /// Actually remove the orphan vectors (without this flag: report only)
+    #[arg(short = 'y', long)]
+    pub yes: bool,
+}
+
+#[derive(Args, Debug, Clone)]
 pub struct DocsVectorCompactArgs {
     /// Provider/backend name to compact
     #[arg(long)]

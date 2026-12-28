@@ -207,3 +207,10 @@ pub struct GametheoryArgs {
     #[command(subcommand)]
     pub action: Option<GametheoryAction>,
 }
+
+#[derive(Args, Debug)]
+pub struct CorpusIndexArgs {
+    /// Corpus-index subcommand
+    #[command(subcommand)]
+    pub action: CorpusIndexAction,
+}

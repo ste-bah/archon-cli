@@ -55,6 +55,8 @@ pub mod pdf_scan;
 pub mod provenance;
 pub mod provenance_chunks;
 pub mod quote_verify;
+mod quote_verify_fragments;
+mod quote_verify_printed;
 pub mod reprocess;
 pub mod sentence_index;
 mod sentence_index_segment;

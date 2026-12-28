@@ -2,10 +2,11 @@ use clap::Subcommand;
 
 use super::{
     AgentAction, AuthArgs, BehaviourAction, BriefingAction, ChatArgs, CognitiveAction,
-    CompletionAction, ConstellationAction, DocsAction, GametheoryAction, KbAction, LearningAction,
-    MeaningAction, MemoryAction, PermissionsAction, PipelineAction, PluginAction, ProvAction,
-    ProvidersAction, ReasoningAction, RemoteAction, RequirementsAction, SandboxAction, SelfAction,
-    StyleAction, TeamAction, TradingCliAction, VideoAction, WorkflowAction, WorldAction,
+    CompletionAction, ConstellationAction, CorpusIndexAction, DocsAction, GametheoryAction,
+    KbAction, LearningAction, MeaningAction, MemoryAction, PermissionsAction, PipelineAction,
+    PluginAction, ProvAction, ProvidersAction, ReasoningAction, RemoteAction, RequirementsAction,
+    SandboxAction, SelfAction, StyleAction, TeamAction, TradingCliAction, VideoAction,
+    WorkflowAction, WorldAction,
 };
 
 /// `Trading` carries by far the largest payload, so `clippy::large_enum_variant`
@@ -149,6 +150,8 @@ pub enum Commands {
         #[command(subcommand)]
         action: DocsAction,
     },
+    /// Build and inspect the claim/clause-level corpus index and its document layers
+    CorpusIndex(CorpusIndexArgs),
     /// Ingest and inspect video evidence
     Video {
         #[command(subcommand)]

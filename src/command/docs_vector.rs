@@ -31,6 +31,57 @@ pub(crate) fn print_missing_vectors(db: &DbInstance) {
     }
 }
 
+/// Remove raw vectors whose chunk id is absent from `doc_chunks`. Re-chunking
+/// before the reprocess fix left the previous chunk ids' vectors behind; they cost top-k
+/// slots on every search (hits are dropped when the chunk no longer exists) and bloat every
+/// HNSW snapshot. Report-only unless `yes`; the caller runs `vector-compact` afterwards.
+pub(crate) fn handle_vector_prune(db: Arc<DbInstance>, yes: bool) -> Result<()> {
+    let store = DocVectorStore::acquire_for_db(&db)?;
+    let live = db
+        .run_script(
+            "?[chunk_id] := *doc_chunks{chunk_id}",
+            Default::default(),
+            cozo::ScriptMutability::Immutable,
+        )
+        .map_err(|e| anyhow::anyhow!("list doc_chunks: {e}"))?;
+    let live_ids: std::collections::HashSet<String> = live
+        .rows
+        .iter()
+        .filter_map(|r| r[0].get_str().map(str::to_string))
+        .collect();
+    let held = store.list_vector_chunk_ids()?;
+    let orphans: Vec<String> = held
+        .iter()
+        .filter(|(_, chunk_id)| !live_ids.contains(chunk_id))
+        .map(|(_, chunk_id)| chunk_id.clone())
+        .collect();
+    println!(
+        "raw vectors: {}  live chunks: {}  orphan vectors: {}",
+        held.len(),
+        live_ids.len(),
+        orphans.len()
+    );
+    if orphans.is_empty() {
+        println!("nothing to prune");
+        return Ok(());
+    }
+    for id in orphans.iter().take(10) {
+        println!("  orphan: {id}");
+    }
+    if orphans.len() > 10 {
+        println!("  … and {} more", orphans.len() - 10);
+    }
+    if !yes {
+        println!("report only — rerun with --yes to remove them, then run `docs vector-compact`");
+        return Ok(());
+    }
+    let removed = store.remove_chunk_vectors(&orphans)?;
+    println!(
+        "removed {removed} orphan raw vector(s); run `docs vector-compact` to rebuild the snapshot"
+    );
+    Ok(())
+}
+
 pub(crate) fn handle_vector_status(db: Arc<DbInstance>) -> Result<()> {
     print_left_behind_vectors(&db);
     print_missing_vectors(&db);

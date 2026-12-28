@@ -321,7 +321,15 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // #599 re-pin: version 15 covers shared deliverable-contract validation of trace inputs; closed-whitelist correction scans each byte once with an explicit delimiter stack (32 levels, 4096 bytes), checks nested operands and substitutions in that scan, and drops inert POSIX assignments, grouping, comments, redirections and here-doc bodies before judging all words; bare negation is never a template, refusal text describes unreplaced placeholders without claiming an exit status, and template rows live in the sibling test module and the inline tests. Same unreleased version; pins are NOT recomputed here; CI must recompute them.
         // integ-1108 re-pin only (#572 S3): a body deliverable `implements` is now parsed; trace ignores it; #572 S1 coverable ids reach no trace verdict.
         // #572 S4a re-pin only: shared lock and deliverable types gain optional fields (byte-identical when empty); a verdict-invariance test proves no verification or trace verdict changes.
-        sources_digest: "c85abb923b3e21ca6806869d7774dff34eaafa9a74c09d926192782962a1cb45",
+        // PDF ingestion re-pin only (version 15 kept): the only changed file in this closure is
+        // crates/archon-knowledge/src/lib.rs, which declares the docs/corpus modules (annotations,
+        // cards*, corpus, elements*, layers, paragraphs*). None of them is traceability/, which holds the
+        // trace verdict; the declarations move the digest and nothing else. No verdict rule changed.
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        // Ingestion pipeline re-pin only, version kept: crates/archon-knowledge/src/lib.rs declares the
+        // new `pipeline` module; the only changed file in this closure, not traceability/. No verdict rule changed.
+        sources_digest: "59025880d7d735539a4272fa76512d3f1de1e80bb203e5eb305ef03f4dd9e930",
         build_bound: true,
     },
     CapabilityLogic {

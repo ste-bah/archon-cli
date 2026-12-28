@@ -196,6 +196,9 @@ pub enum DocsAction {
     },
     /// Show Cozo/RocksDB/Rust-HNSW vector backend status
     VectorStatus,
+    /// Remove raw vectors whose chunk id no longer exists in doc_chunks (orphans left when
+    /// an older archon chunked a document again); prints what it would remove unless --yes is given
+    VectorPrune(DocsVectorPruneArgs),
     /// Migrate existing Cozo vectors into the RocksDB raw-vector store
     VectorMigrate(DocsVectorMigrateArgs),
     /// Build a Rust-HNSW snapshot from RocksDB raw vectors
@@ -271,3 +274,7 @@ pub use agent::*;
 #[path = "data_actions_args.rs"]
 pub(super) mod data_actions_args;
 pub use data_actions_args::*;
+
+#[path = "data_actions_corpus_index.rs"]
+mod corpus_index;
+pub use corpus_index::*;

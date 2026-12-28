@@ -5,7 +5,7 @@ use crate::cli_args::{
     DocsIndexArgs, DocsIndexCancelArgs, DocsIndexPauseArgs, DocsIndexResumeArgs,
     DocsIndexRetryFailedArgs, DocsIngestArgs, DocsInspectArgs, DocsProvenanceArgs,
     DocsReprocessArgs, DocsSearchArgs, DocsSearchImagesArgs, DocsShowArgs, DocsVectorCompactArgs,
-    DocsVectorMigrateArgs, DocsVerifyIntegrityArgs, DocsVerifyQuoteArgs,
+    DocsVectorMigrateArgs, DocsVectorPruneArgs, DocsVerifyIntegrityArgs, DocsVerifyQuoteArgs,
 };
 
 use super::*;
@@ -108,6 +108,9 @@ pub async fn handle_docs_command(
             crate::command::docs_index_daemon::handle_index_daemon(action).await
         }
         DocsAction::VectorStatus => crate::command::docs_vector::handle_vector_status(open_db()?),
+        DocsAction::VectorPrune(DocsVectorPruneArgs { yes }) => {
+            crate::command::docs_vector::handle_vector_prune(open_db()?, yes)
+        }
         DocsAction::VectorMigrate(DocsVectorMigrateArgs {
             limit,
             batch_size,

@@ -3,6 +3,14 @@
 //! This crate owns claim, entity, relation, source-quality, contradiction,
 //! and knowledge retrieval records stored in CozoDB.
 
+pub mod annotations;
+pub mod cards;
+pub mod cards_import;
+pub mod cards_read;
+pub mod cards_relevance;
+pub mod cards_relevance_store;
+pub mod cards_texts;
+pub mod cards_verify;
 pub mod claim_extractor;
 pub mod contradiction_scanner;
 pub mod corpus;
@@ -12,6 +20,7 @@ pub mod elements_captions;
 pub mod entity_extractor;
 pub mod errors;
 pub mod hybrid_retriever;
+pub mod layers;
 pub mod paragraphs;
 pub mod paragraphs_front;
 pub mod paragraphs_reflist;
