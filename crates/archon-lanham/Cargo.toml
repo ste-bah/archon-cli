@@ -5,7 +5,7 @@ edition.workspace = true
 
 # Lanham prose-style analyzer + output-style renderer (ported from the god-agent TS).
 # Powers `archon style train`. POS-free (L2); golden-tested against the TS reference
-# (see tests/golden_*.json + tests/ref_dalton.md).
+# (see tests/golden_*.json + tests/ref_sample.md).
 
 [dependencies]
 regex = "1"
