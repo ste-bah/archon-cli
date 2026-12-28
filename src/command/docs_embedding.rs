@@ -124,14 +124,15 @@ fn print_configured_status(
 fn print_vector_store_status(provider: &dyn LocalEmbeddingProvider) {
     match archon_docs::vector_store::DocVectorStore::acquire_default() {
         Ok(store) => {
-            match store.stats(Some(provider.backend_name())) {
+            let key = archon_docs::embed::vector_store_key(provider);
+            match store.stats(Some(&key)) {
                 Ok(stats) => println!(
                     "RocksDB vecs:  {} raw, {} cache",
                     stats.raw_vectors, stats.cache_entries
                 ),
                 Err(e) => println!("RocksDB vecs:  unable to query — {e}"),
             }
-            match store.latest_hnsw_manifest(provider.backend_name()) {
+            match store.latest_hnsw_manifest(&key) {
                 Ok(Some(manifest)) => println!(
                     "Rust HNSW:     {} vectors, dim {}",
                     manifest.vector_count, manifest.dimension

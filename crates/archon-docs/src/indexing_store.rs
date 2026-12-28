@@ -132,7 +132,7 @@ pub(crate) fn retry_batch_individually(
                     db,
                     std::slice::from_ref(chunk),
                     vec![vectors.remove(0)],
-                    provider.backend_name(),
+                    &crate::embed::vector_store_key(provider),
                     result,
                     progress,
                     writer_batch_size,

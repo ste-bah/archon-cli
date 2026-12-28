@@ -27,7 +27,7 @@ pub(super) fn build_embedding_batch(
     let uncached = uncached_batch(
         context.db,
         batch,
-        context.provider.backend_name(),
+        &crate::embed::vector_store_key(context.provider),
         context.result,
     );
     if uncached.is_empty() {
@@ -50,7 +50,7 @@ pub(super) fn write_embedded_batch(
             context.db,
             &embedded.chunks,
             vectors,
-            context.provider.backend_name(),
+            &crate::embed::vector_store_key(context.provider),
             context.result,
             context.progress,
             context.writer_batch_size,

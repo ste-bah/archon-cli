@@ -23,10 +23,10 @@ pub(crate) fn semantic_search_with_norm(
         message: "no embedding provider configured. Run 'archon docs model-status' for details."
             .into(),
     })?;
-    let provider_name = provider.backend_name();
+    let store_key = crate::embed::vector_store_key(provider.as_ref());
     let query_vec = provider.embed_query(query)?;
     let query_embedding_norm = l2_norm(&query_vec);
-    let results = hnsw_search(db, provider_name, &query_vec, top_k)?;
+    let results = hnsw_search(db, &store_key, &query_vec, top_k)?;
     Ok(SemanticSearch {
         results,
         query_embedding_norm,

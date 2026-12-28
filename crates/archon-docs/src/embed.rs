@@ -63,6 +63,26 @@ pub trait LocalEmbeddingProvider: Send + Sync {
     }
 }
 
+/// Key under which a provider's vectors and embedding cache live in the
+/// document vector store.
+///
+/// The key follows [`LocalEmbeddingProvider::embedding_space_id`], not the
+/// backend name: two models behind one backend produce different vectors,
+/// and a key they share hands one model's vectors to the other as cache
+/// hits. A provider whose space id is its backend name keeps the backend
+/// name as its key, so its existing stores stay valid. Any other space id is
+/// hashed, because a store key must not contain the `/` that endpoint URLs
+/// carry.
+pub fn vector_store_key<P: LocalEmbeddingProvider + ?Sized>(provider: &P) -> String {
+    let backend = provider.backend_name();
+    let space = provider.embedding_space_id();
+    if space == backend {
+        return backend.to_string();
+    }
+    let digest = blake3::hash(space.as_bytes()).to_hex();
+    format!("{backend}-{}", &digest[..16])
+}
+
 // ---------------------------------------------------------------------------
 // Model status
 // ---------------------------------------------------------------------------
@@ -367,6 +387,46 @@ mod tests {
         fn backend_name(&self) -> &'static str {
             "stub-b"
         }
+    }
+
+    struct SpaceProvider(&'static str);
+    impl LocalEmbeddingProvider for SpaceProvider {
+        fn embed_chunks(&self, _: &[String]) -> Result<Vec<Vec<f32>>, DocsError> {
+            Ok(vec![])
+        }
+        fn embed_query(&self, _: &str) -> Result<Vec<f32>, DocsError> {
+            Ok(vec![])
+        }
+        fn dimension(&self) -> usize {
+            1
+        }
+        fn backend_name(&self) -> &'static str {
+            "space-stub"
+        }
+        fn embedding_space_id(&self) -> String {
+            self.0.to_string()
+        }
+    }
+
+    #[test]
+    fn vector_store_key_keeps_backend_name_without_own_space_id() {
+        assert_eq!(vector_store_key(&StubProviderA), "stub-a");
+    }
+
+    #[test]
+    fn vector_store_key_separates_embedding_spaces() {
+        let first = vector_store_key(&SpaceProvider("space-stub:http://127.0.0.1/v1:model-a"));
+        let second = vector_store_key(&SpaceProvider("space-stub:http://127.0.0.1/v1:model-b"));
+
+        assert_ne!(first, second);
+        for key in [&first, &second] {
+            assert!(key.starts_with("space-stub-"), "key was {key}");
+            assert!(!key.contains('/'), "key was {key}");
+        }
+        assert_eq!(
+            first,
+            vector_store_key(&SpaceProvider("space-stub:http://127.0.0.1/v1:model-a"))
+        );
     }
 
     #[test]
