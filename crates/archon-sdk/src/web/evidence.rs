@@ -387,17 +387,20 @@ fn corpus_roots() -> Vec<(String, PathBuf)> {
 }
 
 fn is_corpus_file(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|e| e.to_str()).unwrap_or(""),
-        "md" | "txt" | "pdf" | "json" | "jsonl" | "toml" | "yaml" | "yml"
-    )
+    extension(path) == "pdf" || is_text_file(path)
 }
 
 fn is_text_file(path: &Path) -> bool {
     matches!(
-        path.extension().and_then(|e| e.to_str()).unwrap_or(""),
+        extension(path).as_str(),
         "md" | "txt" | "json" | "jsonl" | "toml" | "yaml" | "yml"
     )
+}
+
+/// The extension in small letters, empty when there is none.
+fn extension(path: &Path) -> String {
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    extension.to_ascii_lowercase()
 }
 
 fn cwd() -> PathBuf {
@@ -438,6 +441,14 @@ mod tests {
                 .iter()
                 .any(|edge| edge.source == "reasoning" && edge.target == "world")
         );
+    }
+
+    #[test]
+    fn a_source_is_known_by_its_extension_in_any_case() {
+        for (name, text) in [("REPORT.PDF", false), ("Report.Md", true)] {
+            assert!(is_corpus_file(Path::new(name)), "{name}");
+            assert_eq!(is_text_file(Path::new(name)), text, "{name}");
+        }
     }
 
     #[test]

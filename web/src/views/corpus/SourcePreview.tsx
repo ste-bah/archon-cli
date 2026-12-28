@@ -57,9 +57,15 @@ function PreviewBody({
   }
   if (preview.previewMode === "pdf" && source) {
     return (
-      <Suspense fallback={<pre className="corpus-preview">Loading PDF viewer...</pre>}>
-        <PdfSourceView path={source.path} />
-      </Suspense>
+      <>
+        {/* The page view (`PdfPage`) is the same viewer full-width, addressable by page and box. */}
+        <p className="summary">
+          <a href={`#/corpus/pdf?path=${encodeURIComponent(source.path)}&page=1`}>Open in the page view</a>
+        </p>
+        <Suspense fallback={<pre className="corpus-preview">Loading PDF viewer...</pre>}>
+          <PdfSourceView path={source.path} />
+        </Suspense>
+      </>
     );
   }
   if (preview.previewMode === "text") {

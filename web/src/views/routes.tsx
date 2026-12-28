@@ -47,6 +47,12 @@ const TerminalPage = lazy(() =>
   import("./TerminalPage").then((module) => ({ default: module.TerminalPage })),
 );
 
+// The page view carries PDF.js, the largest dependency in the bundle; loaded on
+// first visit, as SourcePreview loads the viewer, so first paint does not pay for it.
+const PdfPage = lazy(() =>
+  import("./corpus/PdfPage").then((module) => ({ default: module.PdfPage })),
+);
+
 interface WorkbenchRoutesProps {
   status?: ApiStatus;
   config?: EffectiveConfigSummary;
@@ -90,6 +96,14 @@ export function WorkbenchRoutes(props: WorkbenchRoutesProps) {
         }
       />
       <Route path="/corpus" element={<CorpusPage corpus={props.corpus} />} />
+      <Route
+        path="/corpus/pdf"
+        element={
+          <Suspense fallback={<p className="summary">Loading PDF viewer…</p>}>
+            <PdfPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/ingest"
         element={

@@ -56,7 +56,8 @@ async function getJson<T>(path: string): Promise<T> {
     credentials: "same-origin",
   });
   if (!response.ok) {
-    throw new Error(`${path} failed with ${response.status}`);
+    const reason = (await response.text().catch(() => "")).trim();
+    throw new Error(`${path} failed with ${response.status}${reason ? `: ${reason}` : ""}`);
   }
   return (await response.json()) as T;
 }
@@ -74,7 +75,8 @@ async function getBytes(path: string, accept: string): Promise<ArrayBuffer> {
     credentials: "same-origin",
   });
   if (!response.ok) {
-    throw new Error(`${path} failed with ${response.status}`);
+    const reason = (await response.text().catch(() => "")).trim();
+    throw new Error(`${path} failed with ${response.status}${reason ? `: ${reason}` : ""}`);
   }
   return await response.arrayBuffer();
 }

@@ -32,7 +32,12 @@ use super::{AppState, CorpusPreviewQuery, check_auth, source_from_path};
 /// the server holds it too while writing the response. A corpus PDF larger
 /// than this is refused rather than streamed: the viewer cannot usefully page
 /// through it anyway.
-pub(super) const MAX_BINARY_BYTES: u64 = 32 * 1024 * 1024;
+///
+/// 96 MiB, not 32: figure-heavy reviews in a real corpus run 40–60 MB, so a
+/// 32 MiB ceiling refuses documents the viewer renders perfectly well — see
+/// `a_40_mib_corpus_pdf_is_served`. Still a bound. A configurable value is
+/// offered upstream after this merge; until then one number, here.
+pub(super) const MAX_BINARY_BYTES: u64 = 96 * 1024 * 1024;
 
 /// How the workbench should render a corpus source.
 ///
@@ -90,6 +95,7 @@ pub(super) struct BinarySource {
     pub(super) filename: String,
 }
 
+#[derive(Debug)]
 pub(super) struct BinaryError {
     pub(super) status: StatusCode,
     pub(super) message: String,
@@ -103,7 +109,20 @@ fn error(status: StatusCode, message: impl Into<String>) -> BinaryError {
 }
 
 pub(super) fn read_binary_source(path: &Path) -> Result<BinarySource, BinaryError> {
-    let Some(path) = resolve_corpus_path(path) else {
+    read_binary_source_in(path, &canonical_corpus_roots())
+}
+
+/// [`read_binary_source`] against an explicit root set.
+///
+/// The roots come from the process's working directory, so the only way to
+/// exercise the size ceiling in a test is to name the roots: a test that
+/// measured `MAX_BINARY_BYTES` against the real roots would need a 96 MiB file
+/// inside the repository.
+pub(super) fn read_binary_source_in(
+    path: &Path,
+    roots: &[PathBuf],
+) -> Result<BinarySource, BinaryError> {
+    let Some(path) = confine_to_roots(path, roots) else {
         return Err(error(
             StatusCode::BAD_REQUEST,
             "path is outside configured corpus roots",
@@ -235,6 +254,8 @@ pub(super) fn read_corpus_file(path: &Path, limit: usize) -> Option<Vec<u8>> {
 pub(super) fn corpus_roots() -> Vec<(String, PathBuf)> {
     let cwd = cwd();
     vec![
+        // Ingest sources: `docs list` records them as `./corpus/<folder>/<file>`, and the viewer opens that path.
+        ("corpus".into(), cwd.join("corpus")),
         ("repo docs".into(), cwd.join("docs")),
         ("local kb".into(), cwd.join(".archon/kb")),
         ("local docs store".into(), cwd.join(".archon/docs")),
@@ -243,15 +264,13 @@ pub(super) fn corpus_roots() -> Vec<(String, PathBuf)> {
 }
 
 pub(super) fn is_corpus_file(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|e| e.to_str()).unwrap_or(""),
-        "md" | "txt" | "pdf" | "json" | "jsonl" | "toml" | "yaml" | "yml"
-    )
+    let kind = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    kind.eq_ignore_ascii_case("pdf") || is_text_preview(kind)
 }
 
 pub(super) fn is_text_preview(kind: &str) -> bool {
     matches!(
-        kind,
+        kind.to_ascii_lowercase().as_str(),
         "md" | "txt" | "json" | "jsonl" | "toml" | "yaml" | "yml"
     )
 }
@@ -277,6 +296,17 @@ mod tests {
         assert_eq!(preview_mode_for("PDF"), CorpusPreviewMode::Pdf);
         // Deliberate: no image mode until ingest lists image sources.
         assert_eq!(preview_mode_for("png"), CorpusPreviewMode::Unsupported);
+    }
+
+    #[test]
+    fn a_corpus_file_is_known_by_its_extension_in_any_case() {
+        for name in ["REPORT.PDF", "Report.Md", "notes.txt", "DATA.JSON"] {
+            assert!(is_corpus_file(Path::new(name)), "{name}");
+        }
+        for name in ["film.MP4", "PDF", ".pdf"] {
+            assert!(!is_corpus_file(Path::new(name)), "{name}");
+        }
+        assert_eq!(preview_mode_for("Md"), CorpusPreviewMode::Text);
     }
 
     #[test]
@@ -376,6 +406,34 @@ mod tests {
         }
     }
 
+    /// The working directory's `corpus/` folder is a root, and the check is by
+    /// path component: a sibling that only shares the prefix is not inside it.
+    #[test]
+    fn corpus_root_serves_sources_under_cwd_corpus_only() {
+        let here = cwd();
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let base = tmp.path().canonicalize().expect("canonical tmp");
+        for dir in ["corpus/papers", "corpus-other"] {
+            fs::create_dir_all(base.join(dir)).unwrap();
+        }
+        fs::write(base.join("corpus/papers/a.pdf"), b"%PDF-1.4\n").unwrap();
+        fs::write(base.join("corpus-other/b.pdf"), b"%PDF-1.4\n").unwrap();
+        let roots = corpus_roots();
+        assert_eq!(roots[0], ("corpus".to_string(), here.join("corpus")));
+        // The real root list, re-based from the working directory onto `base`.
+        let rebased: Vec<PathBuf> = roots
+            .iter()
+            .filter_map(|(_, root)| root.strip_prefix(&here).ok())
+            .filter_map(|rel| base.join(rel).canonicalize().ok())
+            .collect();
+        let inside = base.join("corpus/papers/a.pdf");
+        assert_eq!(confine_to_roots(&inside, &rebased), Some(inside.clone()));
+        assert_eq!(
+            confine_to_roots(&base.join("corpus-other/b.pdf"), &rebased),
+            None
+        );
+    }
+
     #[test]
     fn filenames_cannot_break_out_of_the_content_disposition_header() {
         assert_eq!(
@@ -384,5 +442,49 @@ mod tests {
         );
         assert_eq!(safe_filename("../../etc/passwd"), "....etcpasswd");
         assert_eq!(safe_filename("   "), "source.pdf");
+    }
+
+    /// A corpus PDF of the size a figure-heavy review actually has is served.
+    ///
+    /// 40 MiB is the case the ceiling exists for: the documents this viewer is
+    /// pointed at run 40–60 MB, so a ceiling under 40 refuses exactly the ones
+    /// it was built to show. The file is sparse, so the test costs no disk.
+    #[test]
+    fn a_40_mib_corpus_pdf_is_served() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path().canonicalize().expect("canonical root");
+        let pdf = root.join("review.pdf");
+        fs::write(&pdf, b"%PDF-1.4\n").expect("write header");
+        let file = fs::OpenOptions::new().write(true).open(&pdf).expect("open");
+        file.set_len(40 * 1024 * 1024).expect("grow to 40 MiB");
+        drop(file);
+
+        let served = read_binary_source_in(&pdf, std::slice::from_ref(&root))
+            .expect("a 40 MiB corpus PDF is under the ceiling");
+        assert_eq!(served.mime, "application/pdf");
+        assert_eq!(served.data.len() as u64, 40 * 1024 * 1024);
+    }
+
+    /// The ceiling is still a ceiling: one byte over it is refused unread.
+    #[test]
+    fn a_corpus_pdf_over_the_ceiling_is_refused() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path().canonicalize().expect("canonical root");
+        let pdf = root.join("oversized.pdf");
+        fs::write(&pdf, b"%PDF-1.4\n").expect("write header");
+        let file = fs::OpenOptions::new().write(true).open(&pdf).expect("open");
+        file.set_len(MAX_BINARY_BYTES + 1)
+            .expect("grow past the cap");
+        drop(file);
+
+        let error = read_binary_source_in(&pdf, std::slice::from_ref(&root))
+            .err()
+            .expect("a PDF over the ceiling is refused");
+        assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(
+            error.message.contains(&MAX_BINARY_BYTES.to_string()),
+            "the refusal names the ceiling: {}",
+            error.message
+        );
     }
 }

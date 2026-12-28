@@ -1,0 +1,3 @@
+# PDFs are binary. The root .gitattributes makes **/tests/fixtures/** text with LF endings,
+# which rewrites the CR LF bytes inside a PDF fixture and corrupts it.
+*.pdf binary
