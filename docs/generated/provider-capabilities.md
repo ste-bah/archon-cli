@@ -10,6 +10,7 @@ Archon provider capability matrix
 | `anthropic-api-key` | ANTHROPIC_API_KEY | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no | yes | Native Anthropic Messages API path. |
 | `anthropic-compatible-proxy` | ANTHROPIC_BASE_URL + API key | yes | yes | yes | yes | yes | yes | yes | yes | no | yes | no | yes | Depends on proxy fidelity; /btw OAuth-only behavior is not assumed. |
 | `openai-codex` | ChatGPT/Codex OAuth | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no | no | Backs one-shot chat, full TUI sessions, tool use, subagents, /btw, and provider-neutral pipelines; exact cost metadata remains unavailable when the backend omits usage pricing. |
+| `local` | [llm.local] base_url | yes | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | Any OpenAI-compatible local server (oMLX, Ollama, vLLM); cost and vision are not assumed. |
 
 ## Capability keys
 

@@ -152,6 +152,17 @@ const CODEX_SURFACES: &[ProviderCapability] = &[
     ProviderCapability::Vision,
 ];
 
+const LOCAL_SURFACES: &[ProviderCapability] = &[
+    ProviderCapability::OneShotChat,
+    ProviderCapability::InteractiveSession,
+    ProviderCapability::Streaming,
+    ProviderCapability::ToolUse,
+    ProviderCapability::Subagents,
+    ProviderCapability::PipelineCoding,
+    ProviderCapability::PipelineResearch,
+    ProviderCapability::PipelineGametheory,
+];
+
 pub const PROVIDER_CAPABILITY_ROWS: &[ProviderCapabilityRow] = &[
     ProviderCapabilityRow {
         provider_id: "anthropic-oauth",
@@ -180,6 +191,13 @@ pub const PROVIDER_CAPABILITY_ROWS: &[ProviderCapabilityRow] = &[
         auth_mode: "ChatGPT/Codex OAuth",
         supported: CODEX_SURFACES,
         notes: "Backs one-shot chat, full TUI sessions, tool use, subagents, /btw, and provider-neutral pipelines; exact cost metadata remains unavailable when the backend omits usage pricing.",
+    },
+    ProviderCapabilityRow {
+        provider_id: "local",
+        display_name: "Local OpenAI-compatible server",
+        auth_mode: "[llm.local] base_url",
+        supported: LOCAL_SURFACES,
+        notes: "Any OpenAI-compatible local server (oMLX, Ollama, vLLM); cost and vision are not assumed.",
     },
 ];
 
@@ -258,6 +276,23 @@ mod tests {
         assert!(row.supports(ProviderCapability::PipelineResearch));
         assert!(row.supports(ProviderCapability::PipelineGametheory));
         assert!(row.supports(ProviderCapability::BtwSideQuestion));
+        assert!(!row.supports(ProviderCapability::CostMetadata));
+    }
+
+    #[test]
+    fn local_supports_agentic_surfaces_without_cost_metadata() {
+        let row = capabilities_for("local").expect("local row");
+        assert!(row.supports(ProviderCapability::OneShotChat));
+        assert!(row.supports(ProviderCapability::InteractiveSession));
+        assert!(row.supports(ProviderCapability::Streaming));
+        assert!(row.supports(ProviderCapability::ToolUse));
+        assert!(row.supports(ProviderCapability::Subagents));
+        assert!(row.supports(ProviderCapability::PipelineCoding));
+        assert!(row.supports(ProviderCapability::PipelineResearch));
+        assert!(row.supports(ProviderCapability::PipelineGametheory));
+        assert!(!row.supports(ProviderCapability::BtwSideQuestion));
+        assert!(!row.supports(ProviderCapability::Vision));
+        assert!(!row.supports(ProviderCapability::Embeddings));
         assert!(!row.supports(ProviderCapability::CostMetadata));
     }
 
