@@ -371,16 +371,17 @@ mod tests {
     use super::*;
 
     /// Byte-for-byte parity with scripts/profile-to-output-style.mjs.
-    /// tests/profile_dalton.json + tests/ref_dalton.md are produced by the Bash harness.
+    /// tests/profile_sample.json + tests/ref_sample.md hold a neutral sample profile and its
+    /// expected output-style (first produced by the Bash harness).
     #[test]
     fn render_matches_mjs_reference() {
         let dir = env!("CARGO_MANIFEST_DIR");
-        let profile_json = std::fs::read_to_string(format!("{dir}/tests/profile_dalton.json"))
-            .expect("profile_dalton.json missing — run the render-golden harness");
-        let reference = std::fs::read_to_string(format!("{dir}/tests/ref_dalton.md"))
-            .expect("ref_dalton.md missing — run the render-golden harness");
+        let profile_json = std::fs::read_to_string(format!("{dir}/tests/profile_sample.json"))
+            .expect("profile_sample.json missing — run the render-golden harness");
+        let reference = std::fs::read_to_string(format!("{dir}/tests/ref_sample.md"))
+            .expect("ref_sample.md missing — run the render-golden harness");
         let profile: Profile = serde_json::from_str(&profile_json).unwrap();
-        let rendered = render_output_style(&profile, "dalton-philosophical-mo2fmhy2");
+        let rendered = render_output_style(&profile, "sample-scholarly-mo2fmhy2");
         assert_eq!(
             rendered, reference,
             "Rust renderer diverged from the .mjs converter"
