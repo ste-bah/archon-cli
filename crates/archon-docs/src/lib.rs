@@ -49,6 +49,8 @@ pub mod provenance;
 pub mod provenance_chunks;
 pub mod quote_verify;
 pub mod reprocess;
+pub mod sentence_index;
+mod sentence_index_segment;
 pub mod status;
 mod tool_path;
 pub mod vector_migration;
@@ -82,6 +84,27 @@ pub fn acquire_docs_db(
     path: impl AsRef<std::path::Path>,
 ) -> anyhow::Result<std::sync::Arc<cozo::DbInstance>> {
     docs_db_cache::acquire(path.as_ref()).map(|database| database.db_arc())
+}
+
+/// The relations that the store at `path` holds before [`acquire_docs_db`] adds the missing ones;
+/// empty when the file does not exist. Compare with [`relation_names`] to see what an open created.
+pub fn relations_before_open(
+    path: impl AsRef<std::path::Path>,
+) -> anyhow::Result<std::collections::BTreeSet<String>> {
+    docs_db_cache::relations_before_open(path.as_ref())
+}
+
+/// The relations of an open store. A search index is named `relation:index`.
+pub fn relation_names(db: &cozo::DbInstance) -> anyhow::Result<std::collections::BTreeSet<String>> {
+    let listed = run_cozo_script_guarded(
+        db,
+        "::relations",
+        Default::default(),
+        cozo::ScriptMutability::Immutable,
+        "list the relations",
+    )?;
+    let names = listed.rows.iter().filter_map(|row| row[0].get_str());
+    Ok(names.map(str::to_string).collect())
 }
 
 #[cfg(test)]

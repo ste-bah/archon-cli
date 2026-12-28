@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -22,15 +22,28 @@ pub(crate) fn guard_config(path: &Path) -> archon_cozo::CozoGuardConfig {
         .with_write_lock_wait(archon_cozo::DEFAULT_WRITE_LOCK_WAIT)
 }
 
-fn open(path: &Path) -> Result<Arc<GuardedDbInstance>> {
-    let display = path.display();
-    let config = guard_config(path);
-    let guarded = archon_cozo::open_sqlite_guarded_instance(
+/// The store's file opened as it is: no relation is created.
+fn open_unchanged(path: &Path) -> Result<GuardedDbInstance> {
+    archon_cozo::open_sqlite_guarded_instance(
         &path.to_string_lossy(),
         "open document store",
-        config,
+        guard_config(path),
     )
-    .map_err(|error| error.context(format!("open document store at {display}")))?;
+    .map_err(|error| error.context(format!("open document store at {}", path.display())))
+}
+
+/// See [`crate::relations_before_open`].
+pub(crate) fn relations_before_open(path: &Path) -> Result<BTreeSet<String>> {
+    if !path.exists() {
+        return Ok(BTreeSet::new());
+    }
+    let store = open_unchanged(path)?;
+    crate::relation_names(&store)
+}
+
+fn open(path: &Path) -> Result<Arc<GuardedDbInstance>> {
+    let display = path.display();
+    let guarded = open_unchanged(path)?;
     crate::schema::ensure_doc_schema(&guarded)
         .with_context(|| format!("ensure document schema at {display}"))?;
     Ok(Arc::new(guarded))
