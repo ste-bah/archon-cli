@@ -159,8 +159,8 @@ output-styles from that directory; selecting one (`--output-style <name>` or the
 PARATACTIC…"* — to the system prompt, so the model drafts in the trained voice.
 
 ```bash
-archon style train samples/*.md --name dalton-philosophical --genre academic
-archon --output-style dalton-philosophical "...your prompt..."
+archon style train samples/*.md --name sample-scholarly --genre academic
+archon --output-style sample-scholarly "...your prompt..."
 ```
 
 The analyzer is pure Rust (`regex`, `once_cell`, `serde`) — no external tools.

@@ -1,4 +1,4 @@
-# dalton-philosophical
+# sample-scholarly
 Description: Learned from 3 documents in: style-training/ — high register, predominantly paratactic, unvoiced.
 
 When composing prose, write in the following trained scholarly voice. Treat these as binding stylistic constraints.

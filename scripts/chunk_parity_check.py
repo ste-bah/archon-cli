@@ -16,10 +16,17 @@ import json
 import os
 import sys
 
-# Reference lives in the god-agent tree; path is overridable for portability.
+# Reference lives in the god-agent tree; by default a checkout of it next to this repo.
+# Set CHUNKER_REF_DIR to use a checkout somewhere else.
 REF_DIR = os.environ.get(
     "CHUNKER_REF_DIR",
-    "/home/dalton/projects/claudeflow-testing/scripts/ingest",
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "..",
+        "claudeflow-testing",
+        "scripts",
+        "ingest",
+    ),
 )
 sys.path.insert(0, REF_DIR)
 from markdown_chunker import chunk_marker_json  # noqa: E402
