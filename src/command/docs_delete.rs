@@ -318,9 +318,11 @@ mod tests {
         let store = planted.expect("plant the document's vectors in the writers' store");
         deleted.expect("delete the document");
 
+        // The store's path has its links resolved, and macOS has one in the temporary folder's path.
+        let beside = archon_cozo::canonical_resource_path(db_path.parent().unwrap()).unwrap();
         assert_eq!(
             store_dir_for_db(&db),
-            db_path.parent().unwrap().join("doc-vector-store"),
+            beside.join("doc-vector-store"),
             "the writers' store must be the one beside the database"
         );
         let left = store.list_vector_chunk_ids().unwrap();

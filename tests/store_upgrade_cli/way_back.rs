@@ -37,9 +37,11 @@ fn type_in_shell(line: &str) {
 }
 
 /// Whether `note` names `folder` itself, and not one below it or one with a longer name. Windows
-/// takes either slash in a path: the tests join some with `/`, and archon prints `\`.
+/// takes either slash in a path: the tests join some with `/`, and archon prints `\`. It also prints
+/// the path with its links resolved, and macOS has one in the temporary folder's path.
 fn names(note: &str, folder: &Path) -> bool {
     let slashes = |text: &str| text.replace('\\', "/");
+    let folder = archon_cozo::canonical_resource_path(folder).expect("resolve the folder");
     let folder = slashes(&folder.to_string_lossy());
     slashes(note).contains(&format!(", {folder}. "))
 }
