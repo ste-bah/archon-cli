@@ -23,7 +23,8 @@ fn restore_with_captured_evidence(
         .parent()
         .ok_or_else(|| anyhow!("task body path has no parent: {}", path.display()))?;
     let (temp_path, mut temp_cleanup) = prepare_restore_temp(path, restored)?;
-    let result = (|| -> Result<()> {
+
+    (|| -> Result<()> {
         let evidence_dir = run_dir.join("landing-evidence");
         std::fs::create_dir_all(&evidence_dir)?;
         archon_workflow::store::sync_directory(run_dir)
@@ -124,8 +125,7 @@ fn restore_with_captured_evidence(
         archon_workflow::store::sync_directory(task_dir)
             .with_context(|| format!("syncing task directory {}", task_dir.display()))?;
         Ok(())
-    })();
-    result
+    })()
 }
 
 pub(crate) fn keep_displaced_bytes(

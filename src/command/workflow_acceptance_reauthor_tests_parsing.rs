@@ -56,9 +56,7 @@ fn acceptance_reauthor_accepts_shared_check_blocks_and_refuses_malformed_block_f
     let from_block = candidate_entry(&block, frozen).expect("check block is resolved");
     let from_inline = candidate_entry(inline, frozen).expect("inline command remains accepted");
     assert_eq!(from_block.check, from_inline.check);
-    let unclosed_check_with_json = format!(
-        "```json\n{{\"id\":\"AC-F-001\",\"check\":{{\"kind\":\"command\",\"command_block\":true,\"cwd\":\"project_root\"}}}}\n```\n```check\nrun"
-    );
+    let unclosed_check_with_json = "```json\n{\"id\":\"AC-F-001\",\"check\":{\"kind\":\"command\",\"command_block\":true,\"cwd\":\"project_root\"}}\n```\n```check\nrun".to_string();
     let expected_refusal = "the ```check block opened at line 4 is never closed (the reply may have been cut off); close every block with a line that is exactly ```";
     assert_eq!(
         candidate_entry(&unclosed_check_with_json, frozen).unwrap_err(),

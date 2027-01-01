@@ -114,9 +114,7 @@ impl JudgeStore {
                 .map(|entry| entry.id.clone())
                 .collect::<Vec<_>>()
         };
-        let Some(identity) = identity else {
-            return None;
-        };
+        let identity = identity?;
         (saved.schema == SCHEMA
             && saved.key == key
             && ids(&saved.judged) == ids(subset)

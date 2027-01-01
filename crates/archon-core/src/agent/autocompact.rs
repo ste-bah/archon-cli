@@ -128,6 +128,7 @@ pub(crate) fn compaction_telemetry(
     }
 }
 
+#[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
 pub fn compact_json_messages(
     messages: &[serde_json::Value],
     action: CompactAction,
@@ -328,6 +329,7 @@ pub(super) fn is_cancelled_stream_error(
     message.into().is_user_cancelled()
 }
 
+#[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
 pub fn compact_json_messages_apply_with_summary(
     messages: &[serde_json::Value],
     action: CompactAction,

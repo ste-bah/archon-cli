@@ -142,6 +142,7 @@ fn matching_standard_xlsx() -> Vec<u8> {
 }
 
 #[tokio::test]
+#[serial_test::serial(docs_global_state)]
 async fn test_ingest_multi_tab_xlsx_keeps_tab_sections_and_page_anchors() {
     let db = test_db();
     let dir = tempfile::tempdir().unwrap();
@@ -199,6 +200,7 @@ async fn test_ingest_multi_tab_xlsx_keeps_tab_sections_and_page_anchors() {
 }
 
 #[tokio::test]
+#[serial_test::serial(docs_global_state)]
 async fn test_ingest_csv_file() {
     let db = test_db();
     let dir = tempfile::tempdir().unwrap();
@@ -234,6 +236,7 @@ async fn test_ingest_csv_file() {
 }
 
 #[tokio::test]
+#[serial_test::serial(docs_global_state)]
 async fn test_ingest_spreadsheet_deduplicates_by_content_hash() {
     let db = test_db();
     let dir = tempfile::tempdir().unwrap();
@@ -251,6 +254,7 @@ async fn test_ingest_spreadsheet_deduplicates_by_content_hash() {
 }
 
 #[tokio::test]
+#[serial_test::serial(docs_global_state)]
 async fn test_ingest_directory_discovers_spreadsheets_and_skips_binaries() {
     let db = test_db();
     let dir = tempfile::tempdir().unwrap();

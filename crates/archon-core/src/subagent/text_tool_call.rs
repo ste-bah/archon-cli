@@ -7,18 +7,13 @@ pub(crate) fn starts_with_text_tool_call(text: &str) -> bool {
 
 /// Extracts the tool name from the text-call prefix recognized above.
 pub(crate) fn extract_text_tool_call_name(text: &str) -> Option<String> {
-    let Some(name) = text.trim_start().strip_prefix("<tool_call>") else {
-        return None;
-    };
+    let name = text.trim_start().strip_prefix("<tool_call>")?;
     let name = name.trim_start();
-    let Some(name_len) = name
+    let name_len = name
         .char_indices()
         .take_while(|(_, ch)| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
         .map(|(index, ch)| index + ch.len_utf8())
-        .last()
-    else {
-        return None;
-    };
+        .last()?;
     (name_len > 0).then(|| name[..name_len].to_owned())
 }
 

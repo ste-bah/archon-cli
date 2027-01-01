@@ -7,7 +7,6 @@ use anyhow::Result;
 use cozo::DbInstance;
 
 use crate::cli_args::KbAction;
-use crate::command::kb_ingest_output::{print_directory_result, print_file_result};
 
 fn kb_db_path() -> PathBuf {
     crate::command::store_paths::evidence_db_path(crate::command::store_paths::KB_DB_ENV_KEYS)
@@ -31,16 +30,47 @@ pub async fn handle_kb_command(action: KbAction) -> Result<()> {
 /// every test in the `archon` bin target shares one process and they run concurrently,
 /// so mutating that variable raced the rest of the suite (#166).
 pub(crate) async fn handle_kb_command_at(db_path: &Path, action: KbAction) -> Result<()> {
+    handle_kb_command_in(db_path, crate::command::docs_reprocess::load_policy, action).await
+}
+
+/// [`handle_kb_command_at`] with the loader of the workspace's policy supplied. Only the actions
+/// that extract text need the policy; for them a policy file that does not load is an error, before
+/// the store is opened.
+pub(crate) async fn handle_kb_command_in(
+    db_path: &Path,
+    load_policy: impl FnOnce() -> Result<archon_policy::EffectivePolicy>,
+    action: KbAction,
+) -> Result<()> {
+    let policy = match &action {
+        KbAction::Ingest { .. } | KbAction::Reprocess { .. } => load_policy()?,
+        _ => archon_policy::EffectivePolicy::default(),
+    };
     let db = open_db_at(db_path)?;
     let engine = archon_knowledge::KnowledgeEngine::from_shared(Arc::clone(&db))?;
-    let policy = load_policy();
 
     match action {
-        KbAction::Ingest { source, kb } => {
+        KbAction::Ingest {
+            source,
+            kb,
+            defer_index,
+            defer_layers,
+        } => {
+            let options = crate::command::docs::pipeline_output::options(defer_index, defer_layers);
+            crate::command::docs::pipeline_output::prepare_index(&db, options);
             let vlm_report =
                 archon_docs::vlm::factory::configure_registered_provider_blocking_safe(&policy)
                     .await;
-            let result = ingest_source(&db, &source, kb.as_deref(), &policy, &vlm_report).await;
+            let kb = kb.as_deref();
+            let result = crate::command::docs::kb_ingest::ingest_source(
+                &db,
+                db_path,
+                &source,
+                kb,
+                &policy,
+                &vlm_report,
+                options,
+            )
+            .await;
             archon_docs::vlm::clear_provider_blocking_safe().await;
             result
         }
@@ -95,8 +125,14 @@ pub(crate) async fn handle_kb_command_at(db_path: &Path, action: KbAction) -> Re
             )
             .await
         }
-        KbAction::Reprocess { kb, defer_index } => {
-            crate::command::kb_reprocess::handle_reprocess(&kb, defer_index).await
+        KbAction::Reprocess {
+            kb,
+            defer_index,
+            defer_layers,
+        } => {
+            let options = crate::command::docs::pipeline_output::options(defer_index, defer_layers);
+            crate::command::kb_reprocess::handle_reprocess(&db, db_path, &policy, &kb, options)
+                .await
         }
         KbAction::Kbs => crate::command::kb_kbs::print_kbs(&db),
         KbAction::Claims => print_claims(&engine).await,
@@ -105,45 +141,6 @@ pub(crate) async fn handle_kb_command_at(db_path: &Path, action: KbAction) -> Re
         KbAction::Contradictions => print_contradictions(&engine).await,
         KbAction::Stats => print_stats(&engine).await,
     }
-}
-
-fn load_policy() -> archon_policy::EffectivePolicy {
-    std::env::current_dir()
-        .ok()
-        .and_then(|cwd| archon_policy::load_effective_policy(&cwd).ok())
-        .unwrap_or_default()
-}
-
-async fn ingest_source(
-    db: &DbInstance,
-    source: &str,
-    kb: Option<&str>,
-    policy: &archon_policy::EffectivePolicy,
-    vlm_report: &archon_docs::vlm::factory::VlmProviderInitReport,
-) -> Result<()> {
-    if source.starts_with("http://") || source.starts_with("https://") {
-        let document_id =
-            crate::command::kb_url::ingest_url(db, source, policy, vlm_report).await?;
-        attach_to_kb(db, kb, &document_id)?;
-        return Ok(());
-    }
-    let path = PathBuf::from(source);
-    if !path.exists() {
-        anyhow::bail!("Path does not exist: {source}");
-    }
-    if path.is_dir() {
-        let result = archon_docs::ingest::ingest_directory_with_policy(db, &path, policy).await?;
-        print_directory_result(&result, vlm_report);
-        if let Some(kb_id) = normalize_kb_id(kb) {
-            let assigned = attach_path_documents_to_kb(db, &kb_id, &path)?;
-            println!("KB: {kb_id} ({assigned} document(s) attached)");
-        }
-    } else {
-        let result = archon_docs::ingest::ingest_file_with_policy(db, &path, policy).await?;
-        print_file_result(db, &result, vlm_report)?;
-        attach_to_kb(db, kb, &result.document_id)?;
-    }
-    Ok(())
 }
 
 async fn list_chunks(db: &DbInstance, kb: Option<&str>) -> Result<()> {
@@ -250,7 +247,7 @@ fn kb_document_filter(db: &DbInstance, kb: Option<&str>) -> Result<Option<Vec<St
     Ok(Some(document_ids))
 }
 
-fn attach_to_kb(db: &DbInstance, kb: Option<&str>, document_id: &str) -> Result<()> {
+pub(crate) fn attach_to_kb(db: &DbInstance, kb: Option<&str>, document_id: &str) -> Result<()> {
     if let Some(kb_id) = normalize_kb_id(kb) {
         archon_docs::store::assign_document_to_kb(db, &kb_id, document_id)?;
         println!("KB: {kb_id}");
@@ -258,7 +255,7 @@ fn attach_to_kb(db: &DbInstance, kb: Option<&str>, document_id: &str) -> Result<
     Ok(())
 }
 
-fn attach_path_documents_to_kb(
+pub(crate) fn attach_path_documents_to_kb(
     db: &DbInstance,
     kb_id: &str,
     path: &std::path::Path,
@@ -274,7 +271,7 @@ fn attach_path_documents_to_kb(
     Ok(assigned)
 }
 
-fn normalize_kb_id(kb: Option<&str>) -> Option<String> {
+pub(crate) fn normalize_kb_id(kb: Option<&str>) -> Option<String> {
     kb.map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string)
@@ -418,6 +415,7 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial(pipeline_embed)]
     fn persist_text_document_writes_doc_and_chunk_rows() {
         let db = test_db();
         let result = archon_docs::ingest_text::ingest_text_source(
@@ -437,6 +435,7 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial(pipeline_embed)]
     fn persist_text_document_deduplicates_by_content_hash() {
         let db = test_db();
         let first = archon_docs::ingest_text::ingest_text_source(

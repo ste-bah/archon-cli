@@ -1,0 +1,91 @@
+.corpus-pdf {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.corpus-pdf-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.corpus-pdf-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border, #444);
+  background: var(--panel, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.corpus-pdf-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.corpus-pdf-controls select {
+  margin-left: auto;
+}
+
+.corpus-pdf-page {
+  overflow: auto;
+  max-height: 80vh;
+  padding: 0.5rem;
+}
+
+.corpus-pdf-page canvas {
+  display: block;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 15%);
+}
+
+/* The stage is exactly the canvas's box, so overlay pixels map 1:1 onto it. */
+.corpus-pdf-stage {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+
+.corpus-pdf-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.corpus-pdf-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid rgb(255 80 0 / 90%);
+  background: rgb(255 170 0 / 18%);
+}
+
+.corpus-pdf-box--clipped {
+  border-style: dashed;
+  border-color: rgb(200 0 0 / 90%);
+}
+
+.corpus-pdf-overlay-warnings {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.8rem;
+  color: var(--warn, #c60);
+}
+
+.corpus-pdf-message {
+  display: block;
+  padding: 0.75rem 1rem;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.corpus-pdf-path {
+  word-break: break-all;
+}

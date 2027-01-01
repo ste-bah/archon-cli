@@ -30,6 +30,12 @@
 pub const CPU_TIMEOUT_SECS_ENV: &str = "ARCHON_MARKER_CPU_TIMEOUT_SECS";
 /// Environment override for the Marker GPU timeout in seconds.
 pub const GPU_TIMEOUT_SECS_ENV: &str = "ARCHON_MARKER_GPU_TIMEOUT_SECS";
+/// `off`: Marker re-reads no page with its recognition model. Like [`EQUATION_TRIM_ENV`], read by
+/// the sidecar (`scripts/archon_marker/`), which inherits archon's environment; named here so the
+/// CLI can register it.
+pub const PAGE_OCR_ENV: &str = "ARCHON_MARKER_PAGE_OCR";
+/// `off`: Marker's own equation handling, without the sidecar's trim and LaTeX rewrite.
+pub const EQUATION_TRIM_ENV: &str = "ARCHON_MARKER_EQUATION_TRIM";
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

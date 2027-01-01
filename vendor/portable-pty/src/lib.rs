@@ -37,6 +37,16 @@
 //! # Ok::<(), Error>(())
 //! ```
 //!
+// Vendored upstream source (ARCHON-PATCH.md): these clippy style lints are allowed at the
+// crate root instead of rewriting the vendored code, so it stays diffable against 0.9.0.
+#![allow(
+    clippy::manual_map,
+    clippy::needless_borrows_for_generic_args,
+    clippy::option_as_ref_deref,
+    clippy::redundant_field_names,
+    clippy::single_component_path_imports,
+    clippy::useless_conversion
+)]
 use anyhow::Error;
 use downcast_rs::{impl_downcast, Downcast};
 #[cfg(unix)]

@@ -26,6 +26,7 @@ import {
   worldSignal,
 } from "./mockFixtures";
 import { graphEdges, graphNodes } from "./mockGraph";
+import { systemResponses } from "./mockSystemRoutes";
 
 const liveStreamFrame = {
   events: [
@@ -59,107 +60,7 @@ export async function mockApi(page: Page, options: MockApiOptions = {}) {
   const streamFrame = options.liveStreamFrame ?? liveStreamFrame;
   const chatMessages: Array<Record<string, unknown>> = [];
   const responses: Record<string, unknown> = {
-    "/api/status": {
-      status: "ok",
-      version: "1.2.8",
-      web: {
-        bindAddress: "127.0.0.1",
-        port: 8421,
-        authRequired: false,
-        maxBodyBytes: 67108864,
-        devMode: true,
-        assetMode: "vite",
-      },
-      features: {
-        chat: true,
-        uploads: true,
-        memoryLearning: true,
-        worldModel: true,
-        reasoningQuality: true,
-        corpus: true,
-        pipelines: true,
-        metrics: true,
-      },
-      stores: [
-        { name: "memory", status: "ready", detail: "~/.archon/memory" },
-        { name: "world-model", status: "ready", detail: "~/.archon/world-model" },
-      ],
-    },
-    "/api/config/effective": {
-      web: {
-        port: 8421,
-        bindAddress: "127.0.0.1",
-        openBrowser: false,
-        maxBodyBytes: 67108864,
-        authRequired: false,
-        nonLoopbackBind: false,
-      },
-      frontendStack: {
-        framework: "React 19",
-        bundler: "Vite",
-        generatedTypes: true,
-        assetDelivery: "embedded",
-      },
-    },
-    "/api/policy/effective": {
-      web: {
-        allowMutatingActions: false,
-        allowFileUploads: true,
-        allowPipelineControls: false,
-        allowModelTrainingActions: false,
-        allowCorpusOpenPaths: false,
-      },
-      subsystem: {
-        allowBehaviorProposalActions: true,
-        allowModelBehaviorChanges: false,
-        allowPipelineControls: false,
-        allowCorpusOpenPaths: false,
-        allowFileUploads: true,
-      },
-      actionGate: "web policy AND subsystem policy",
-      requiresConfirmation: ["pipeline controls", "training actions"],
-    },
-    "/api/live/snapshot": {
-      events: [
-        {
-          cursor: 7,
-          eventType: "web.live.snapshot",
-          summary: "Snapshot loaded",
-          createdAtMs: 1,
-        },
-      ],
-      nextCursor: 8,
-      compacted: false,
-    },
-    "/api/agents/live": {
-      agents: [
-        {
-          id: "8c0f2a10-0000-4000-8000-000000000001",
-          kind: "background",
-          label: "8c0f2a10-0000-4000-8000-000000000001",
-          status: "running",
-          elapsedMs: 42000,
-        },
-        {
-          id: "a1b2c3d4",
-          kind: "task",
-          label: "Index the corpus",
-          status: "running",
-          elapsedMs: 9000,
-        },
-      ],
-      observedAtMs: 1,
-      attached: true,
-    },
-    "/api/auth/session": {
-      authenticated: true,
-      authRequired: false,
-      transport: "loopback",
-      cookieMode: false,
-      csrfRequired: false,
-      serverSideLogoutSupported: false,
-      logoutMessage: "No bearer token is required for this local web session.",
-    },
+    ...systemResponses(),
     "/api/uploads/policy": {
       enabled: true,
       maxFiles: 5,
@@ -392,6 +293,44 @@ export async function mockApi(page: Page, options: MockApiOptions = {}) {
       directFilesystemOpenEnabled: false,
     },
     "/api/settings/theme-profile": themeProfile(),
+    // App.tsx queries these on every tab; unmocked they were 404s that
+    // failed every interaction test through watchBrowserErrors.
+    "/api/cognitive/summary": {
+      store: probe("cognitive", "/repo/.archon/cognitive", true, 12, 40960),
+      storePresent: true,
+      situationCount: 4,
+      toolDecisionCount: 9,
+      executiveDecisionCount: 3,
+      reflectionCount: 2,
+      proposalCount: 1,
+      applyResultCount: 1,
+      selfModelFactCount: 6,
+      metricEventCount: 0,
+      metricDefinitionVersion: 1,
+      evaluationWindowId: null,
+      daemon: { running: false, stale: false, stopRequested: false, ticksRun: 3, pid: null, lastHeartbeatAt: "2026-01-04T09:00:00Z" },
+      latestTick: { tickId: "tick-3", proposalsEvaluated: 2, proposalsAutoApplied: 1, proposalsDenied: 0, errorCount: 0, durationMs: 840, createdAt: "2026-01-04T09:00:00Z" },
+      decisions: [{ id: "dec-1", label: "route corpus search to lexical", status: "applied", detail: "embedding index cold", createdAt: "2026-01-04T08:58:00Z" }],
+      reflections: [{ id: "ref-1", label: "ingest batch review", status: "recorded", detail: "3 documents, no failures", createdAt: "2026-01-04T08:59:00Z" }],
+      proposals: [{ id: "prop-1", label: "raise index batch size", status: "pending", detail: "32 → 64", createdAt: "2026-01-04T09:00:00Z" }],
+      metrics: [],
+    },
+    "/api/workflows/summary": {
+      root: "/repo/.archon/workflows",
+      runs: [
+        { id: "wf-1", name: "evidence-refresh", status: "completed", stageCount: 3, acceptedCount: 3, failedCount: 0, artifactCount: 2, updatedAt: "2026-01-04T08:50:00Z" },
+        { id: "wf-2", name: "corpus-reindex", status: "running", stageCount: 4, acceptedCount: 2, failedCount: 0, artifactCount: 1, updatedAt: "2026-01-04T09:01:00Z" },
+      ],
+      events: [
+        { runId: "wf-2", seq: 7, kind: "stage", status: "running", summary: "embedding chunks 2000/7770", createdAt: "2026-01-04T09:01:00Z" },
+        { runId: "wf-1", seq: 12, kind: "run", status: "completed", summary: "3 stages accepted", createdAt: "2026-01-04T08:50:00Z" },
+      ],
+      damagedEventLines: 0,
+      controls: [
+        { action: "pause", enabled: true, policyReason: "safe control" },
+        { action: "cancel", enabled: false, policyReason: "requires confirmation" },
+      ],
+    },
   };
 
   await page.route("**/*", async (route) => {

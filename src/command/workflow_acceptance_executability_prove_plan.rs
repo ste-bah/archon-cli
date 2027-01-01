@@ -91,6 +91,16 @@ pub(super) fn plan(
     }
 }
 
+#[cfg(all(test, unix))]
+pub(crate) fn mutation_plan(
+    names: &[String],
+    discovery: &mutation::InputDiscovery,
+    entry: &AcceptanceCriterion,
+    markers: &mutation::Markers,
+) -> archon_workflow::acceptance_scratch::MutationPlan {
+    plan(names, discovery, entry, markers).plan
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,14 +175,4 @@ mod tests {
         assert_eq!(built.plan.inputs.len(), 2);
         assert!(built.covered_inputs.is_empty());
     }
-}
-
-#[cfg(all(test, unix))]
-pub(crate) fn mutation_plan(
-    names: &[String],
-    discovery: &mutation::InputDiscovery,
-    entry: &AcceptanceCriterion,
-    markers: &mutation::Markers,
-) -> archon_workflow::acceptance_scratch::MutationPlan {
-    plan(names, discovery, entry, markers).plan
 }

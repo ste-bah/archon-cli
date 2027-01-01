@@ -75,6 +75,8 @@ pub(crate) fn recorded_repository_typed(
             lock.display()
         )
     };
+    // The closure holds a test-only fault hook (`#[cfg(test)]`); outside tests it wraps one call.
+    #[cfg_attr(not(test), allow(clippy::redundant_closure_call))]
     let record = (|| {
         #[cfg(test)]
         crate::command::workflow_host_fault_test_hooks::fire(

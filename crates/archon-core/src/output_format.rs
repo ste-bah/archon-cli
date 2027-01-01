@@ -56,12 +56,12 @@ pub fn format_json_result_with_diagnostics(
         "cost": cost,
     });
     let mut result = result;
-    if let Some(batch) = diagnostics {
-        if !batch.diagnostics.is_empty() || batch.dropped > 0 {
-            result["async_hook_diagnostics"] = serde_json::json!(batch.diagnostics);
-            if batch.dropped > 0 {
-                result["async_hook_diagnostics_dropped"] = serde_json::json!(batch.dropped);
-            }
+    if let Some(batch) = diagnostics
+        && (!batch.diagnostics.is_empty() || batch.dropped > 0)
+    {
+        result["async_hook_diagnostics"] = serde_json::json!(batch.diagnostics);
+        if batch.dropped > 0 {
+            result["async_hook_diagnostics_dropped"] = serde_json::json!(batch.dropped);
         }
     }
     serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string())

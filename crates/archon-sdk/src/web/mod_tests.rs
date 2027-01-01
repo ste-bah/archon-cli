@@ -9,7 +9,7 @@ use tower::ServiceExt;
 /// Anything longer than this and the stream is not streaming.
 const FRAME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn test_state(config: &WebConfig, token: Option<String>) -> AppState {
+pub(super) fn test_state(config: &WebConfig, token: Option<String>) -> AppState {
     let auth_required = token.is_some();
     let paths = WebRuntimePaths::default();
     AppState {

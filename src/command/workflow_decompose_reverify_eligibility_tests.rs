@@ -48,9 +48,7 @@ async fn unconsumed_reverify_ledger_allows_a_fresh_reverify() {
     ));
     assert!(old_ledger.is_file());
 
-    let valid = format!(
-        "```yaml\ntask_id: TASK-X-010\ntitle: T\ncomplexity: small\nstatus: ready\ndepends_on: []\nblocks: []\nimplements: [AC-X-001]\nrequired_env_keys: []\nrequired_tools: []\ndeliverable_contracts: []\n```\n\n# TASK-X-010\n\nA complete implementation.\n"
-    );
+    let valid = "```yaml\ntask_id: TASK-X-010\ntitle: T\ncomplexity: small\nstatus: ready\ndepends_on: []\nblocks: []\nimplements: [AC-X-001]\nrequired_env_keys: []\nrequired_tools: []\ndeliverable_contracts: []\n```\n\n# TASK-X-010\n\nA complete implementation.\n".to_string();
     std::fs::write(&fixture.bodies[0], valid).unwrap();
     let output = invoke_reverify(&binary, &fixture);
     let new_latest = crate::command::workflow_decompose_latest_report::latest_report(
@@ -127,8 +125,10 @@ async fn reverify_refuses_when_a_remediation_call_record_follows_the_report() {
         String::from_utf8_lossy(&first.stderr)
     );
     let store = WorkflowV2ResultStore::new(fixture.store.run_dir(&fixture.run_id).join("v2"));
-    let mut result = WorkflowV2Result::default();
-    result.status = WorkflowV2Status::Accepted;
+    let result = WorkflowV2Result {
+        status: WorkflowV2Status::Accepted,
+        ..Default::default()
+    };
     let mut record = WorkflowV2CallRecord::new(
         &fixture.run_id,
         WorkflowV2HostCall {

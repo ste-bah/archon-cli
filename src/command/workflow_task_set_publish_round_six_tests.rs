@@ -61,7 +61,7 @@ fn issue300_body_only_debris_ignores_unrelated_chain_failure() {
     let receipt: serde_json::Value = log
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .last()
+        .next_back()
         .unwrap();
     assert_eq!(
         receipt["file_evidence"][set.tasks.join("publication.txt").display().to_string()],

@@ -238,7 +238,9 @@ pub(super) async fn ask(
         // Every class is recorded, not only up to the first new one.
         let new_class = refused
             .iter()
-            .fold(false, |new, refusal| seen.insert(refusal.class()) || new);
+            .filter(|refusal| seen.insert(refusal.class()))
+            .count()
+            > 0;
         if shrank || new_class {
             stalled = 0;
         } else {

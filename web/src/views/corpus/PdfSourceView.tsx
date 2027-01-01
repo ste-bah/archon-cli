@@ -2,48 +2,69 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
-import { apiClient } from "../../api/client";
 import { StatusPill } from "../../components/StatusPill";
-import { loadPdfDocument, renderPdfPage } from "./pdfViewer";
+import { BoxOverlay } from "./BoxOverlay";
+import type { OverlayBox } from "./BoxOverlay";
+import { fetchPdfBytes, loadPdfDocument, renderPdfPage, resolvePage } from "./pdfViewer";
+import "./PdfSourceView.css";
 
 const SCALES = [0.75, 1, 1.5, 2] as const;
+const NO_BOXES: OverlayBox[] = [];
 
 type DocumentState =
   | { status: "loading" }
   | { status: "ready"; document: PDFDocumentProxy }
   | { status: "error"; message: string };
 
+interface PdfSourceViewProps {
+  /** Source path as the store records it (`./corpus/<folder>/<file>.pdf`). */
+  path: string;
+  /** Page to open (1-based). Out of range is an error, not a clamp. */
+  initialPage?: number;
+  /** Zoom to open at (one of the menu's values; default 1). */
+  initialScale?: number;
+  /** Boxes to draw over the page, in the page's displayed point space. */
+  boxes?: OverlayBox[];
+}
+
 /**
- * Page-by-page PDF viewer for a corpus source.
+ * Page-by-page PDF viewer for a corpus source (ported from upstream
+ * ste-bah/archon-cli `PdfSourceView.tsx`).
  *
  * One page is rasterised at a time rather than the whole document: a corpus
  * PDF can be hundreds of pages, and a canvas per page would cost more memory
  * than the document itself.
  */
-export function PdfSourceView({ path }: { path: string }) {
+export function PdfSourceView({ path, initialPage, initialScale, boxes = NO_BOXES }: PdfSourceViewProps) {
   const state = usePdfDocument(path);
-  const [page, setPage] = useState(1);
-  const [scale, setScale] = useState<number>(1);
+  const [page, setPage] = useState<number>(initialPage ?? 1);
+  const [scale, setScale] = useState<number>(initialScale ?? 1);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pageCount = state.status === "ready" ? state.document.numPages : 0;
 
   useEffect(() => {
-    setPage(1);
-  }, [path]);
+    setPage(initialPage ?? 1);
+  }, [path, initialPage]);
 
-  const renderError = usePageRender(
-    state.status === "ready" ? state.document : undefined,
+  const resolved = state.status === "ready" ? resolvePage(page, pageCount) : undefined;
+  const pageError = resolved && "error" in resolved ? resolved.error : undefined;
+  const { error: renderError, tick: renderTick } = usePageRender(
+    state.status === "ready" && !pageError ? state.document : undefined,
     canvasRef,
     page,
     scale,
   );
 
   if (state.status === "error") {
-    return <div className="corpus-preview corpus-pdf-message">{state.message}</div>;
+    return (
+      <div className="corpus-preview corpus-pdf-message" role="alert" data-testid="pdf-error">
+        {state.message}
+      </div>
+    );
   }
 
   return (
-    <div className="corpus-pdf">
+    <div className="corpus-pdf" data-testid="pdf-view">
       <div className="corpus-pdf-controls">
         <button
           type="button"
@@ -53,8 +74,10 @@ export function PdfSourceView({ path }: { path: string }) {
         >
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
-        <StatusPill>
-          {state.status === "loading" ? "loading" : `page ${page} of ${pageCount}`}
+        <StatusPill tone={state.status === "ready" ? "good" : "muted"}>
+          <span data-testid="pdf-page-pill">
+            {state.status === "loading" ? "loading" : `page ${page} of ${pageCount}`}
+          </span>
         </StatusPill>
         <button
           type="button"
@@ -77,10 +100,17 @@ export function PdfSourceView({ path }: { path: string }) {
         </select>
       </div>
       <div className="corpus-preview corpus-pdf-page">
-        {renderError ? (
-          <span className="corpus-pdf-message">{renderError}</span>
+        {pageError || renderError ? (
+          <span className="corpus-pdf-message" role="alert" data-testid="pdf-error">
+            {pageError ?? renderError}
+          </span>
         ) : (
-          <canvas ref={canvasRef} aria-label={`PDF page ${page}`} />
+          <div className="corpus-pdf-stage" key={path}>
+            {/* keyed by path: a new document gets a fresh canvas, so no stale data-rendered
+               or page size from the previous document can be read while it loads */}
+            <canvas ref={canvasRef} aria-label={`PDF page ${page}`} data-testid="pdf-canvas" />
+            {boxes.length > 0 && <BoxOverlay canvasRef={canvasRef} renderTick={renderTick} boxes={boxes} />}
+          </div>
         )}
       </div>
     </div>
@@ -90,9 +120,9 @@ export function PdfSourceView({ path }: { path: string }) {
 /**
  * Fetch the bytes and open the document.
  *
- * The loading task, not the document proxy, is what owns the worker, so it is
- * the thing that has to be destroyed when `path` changes — otherwise every
- * source click leaks a worker.
+ * The loading task, not the document proxy, owns the worker, so it is the
+ * thing destroyed when `path` changes — otherwise every source click leaks a
+ * worker.
  */
 function usePdfDocument(path: string): DocumentState {
   const [state, setState] = useState<DocumentState>({ status: "loading" });
@@ -102,8 +132,7 @@ function usePdfDocument(path: string): DocumentState {
     let task: PDFDocumentLoadingTask | undefined;
     setState({ status: "loading" });
 
-    apiClient
-      .corpusSourceBytes(path)
+    fetchPdfBytes(path)
       .then((bytes) => {
         if (cancelled) {
           return undefined;
@@ -131,14 +160,18 @@ function usePdfDocument(path: string): DocumentState {
   return state;
 }
 
-/** Draw the current page, cancelling an in-flight render on every change. */
+/**
+ * Draw the current page, cancelling an in-flight render on every change.
+ * `tick` increments after every completed render so overlays can re-measure.
+ */
 function usePageRender(
   document: PDFDocumentProxy | undefined,
   canvasRef: RefObject<HTMLCanvasElement | null>,
   page: number,
   scale: number,
-): string | undefined {
+): { error: string | undefined; tick: number } {
   const [error, setError] = useState<string>();
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -147,6 +180,7 @@ function usePageRender(
     }
     let cancelled = false;
     setError(undefined);
+    delete canvas.dataset.rendered;
 
     const task = document.getPage(page).then((loaded) => {
       if (cancelled) {
@@ -154,7 +188,13 @@ function usePageRender(
       }
       const render = renderPdfPage(loaded, canvas, scale);
       return render.promise.then(
-        () => render,
+        () => {
+          if (!cancelled) {
+            canvas.dataset.rendered = String(page);
+            setTick((t) => t + 1);
+          }
+          return render;
+        },
         (reason: unknown) => {
           // A cancelled render is the expected outcome of paging quickly.
           if (!cancelled) {
@@ -163,6 +203,13 @@ function usePageRender(
           return render;
         },
       );
+    }).catch((reason: unknown) => {
+      // The page could not be fetched or laid out (a worker that does not report the
+      // media box): say so instead of leaving a blank canvas.
+      if (!cancelled) {
+        setError(describe(reason));
+      }
+      return undefined;
     });
 
     return () => {
@@ -171,7 +218,7 @@ function usePageRender(
     };
   }, [document, canvasRef, page, scale]);
 
-  return error;
+  return { error, tick };
 }
 
 function describe(error: unknown): string {

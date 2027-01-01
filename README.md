@@ -153,6 +153,33 @@ frame OCR can use local RapidOCR/OpenCV fallbacks for chart-heavy videos.
 See [`docs/video.md`](docs/video.md) for ASR, OCR/VLM, policy, and compliance
 details.
 
+## PDF Ingestion
+
+`archon docs ingest` reads a folder of PDFs and keeps the page and the box of
+every paragraph, table and figure. `archon docs verify-quote` finds a quote back
+in them.
+
+```bash
+# Once per machine: the system packages of archon, poppler and Python among them
+sudo <checkout>/scripts/install-system-deps.sh
+archon docs doctor
+
+# Ingest, check, search
+archon docs ingest -y ~/papers
+archon docs list
+archon docs search "where do table captions go"
+
+# Document, page and box of a quote
+archon docs verify-quote "Table captions are placed above the table."
+
+# The paragraphs, tables and figures of one document, as JSON lines
+archon corpus-index dump-paragraphs --doc <document-id>
+archon corpus-index dump-elements --doc <document-id>
+```
+
+See [`docs/ingestion/pipeline.md`](docs/ingestion/pipeline.md) for the whole
+walkthrough.
+
 ## Documentation map
 
 The docs are organised by user goal:
@@ -162,6 +189,7 @@ The docs are organised by user goal:
 | **Getting started** | [`docs/getting-started/`](docs/getting-started/) — install, first run, quick start |
 | **Architecture** | [`docs/architecture/`](docs/architecture/) — overview, learning systems, pipelines, Evidence Engine diagrams |
 | **Evidence Engine** | [`docs/evidence-engine.md`](docs/evidence-engine.md) — documents, KB, provenance, game theory, completion integrity, governed learning |
+| **PDF ingestion** | [`docs/ingestion/pipeline.md`](docs/ingestion/pipeline.md) — ingest a folder, [paragraphs](docs/ingestion/paragraphs.md), [tables and figures](docs/ingestion/elements.md), [quotes with page and box](docs/ingestion/anchoring.md) |
 | **Trading Lab** | [`docs/trading-lab.md`](docs/trading-lab.md) and [`docs/cookbook/trading-lab.md`](docs/cookbook/trading-lab.md) — governed trading research, strategy specs, Pine prototypes, deterministic backtests, TradingView replay-paper evidence, workflow specs, paper/live gates, and risk/audit controls |
 | **Providers** | [`docs/providers/`](docs/providers/) — provider runtime, Codex app-server, Claude Code spoofing, auth profiles, cloud/local providers |
 | **Agents & learning** | [`docs/agents/`](docs/agents/) and [`docs/learning/`](docs/learning/) — governed agent evolution, memory promotion, permission governance |

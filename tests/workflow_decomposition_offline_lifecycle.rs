@@ -341,8 +341,7 @@ fn reasoning_bank_rows_are_written_at_pause_and_remain_after_resume() {
         .requests
         .snapshot()
         .into_iter()
-        .filter(|request| request.role == "skeleton")
-        .nth(0)
+        .find(|request| request.role == "skeleton")
         .expect("the interrupted skeleton request is logged")
         .key;
     let mut expected_requests = project::read_golden_requests();

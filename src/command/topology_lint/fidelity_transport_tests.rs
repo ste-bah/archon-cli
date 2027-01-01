@@ -34,6 +34,21 @@ async fn lint(client: Arc<dyn archon_workflow::WorkflowLlmClient>, cache: &Path)
     .map(|_| ())
 }
 
+/// Waits for the critic on the paused clock, which advances only while the
+/// runtime is idle and only to the next timer. reqwest arms its read timeout
+/// when the body is polled and re-arms it after each frame, so a frame the
+/// client reads late (a loaded host delivers loopback bytes late) re-arms the
+/// 1s backstop after the pause point: a fixed `advance(1s)` then misses it and
+/// the critic is unfinished. Every armed backstop deadline is at most 1s
+/// after the pause, so the bound stays at 1s (plus the timer wheel's
+/// millisecond rounding), far below the 7200s critic watchdog.
+async fn stopped_by_backstop(critic: tokio::task::JoinHandle<Result<()>>) -> Result<()> {
+    tokio::time::timeout(Duration::from_millis(1_010), critic)
+        .await
+        .expect("the transport must stop at its 1s idle backstop, before the 7200s critic watchdog")
+        .unwrap()
+}
+
 async fn idle_after(frame: Option<&str>) {
     for local in [false, true] {
         idle_after_for(frame, local).await;
@@ -55,15 +70,8 @@ async fn idle_after_for(frame: Option<&str>, local: bool) {
                 transport.frame(&frame).await;
             }
             tokio::time::pause();
-            tokio::time::advance(Duration::from_secs(1)).await;
-            settle().await;
-            assert!(
-                critic.is_finished(),
-                "the transport must stop at its 1s idle backstop, before the 7200s critic watchdog"
-            );
-            let error = critic
+            let error = stopped_by_backstop(critic)
                 .await
-                .unwrap()
                 .expect_err("an idle stream yields no verdict");
             assert!(
                 crate::command::topology_lint::fidelity_resume::LintIncomplete::caused(&error)
@@ -93,28 +101,21 @@ async fn issue356_transport_critic_idle_before_headers() {
     tokio::task::LocalSet::new()
         .run_until(async move {
             for local in [false, true] {
-            let (client, mut transport) =
-                client_for(Some(1), false, local).await;
-            let cache = tempfile::tempdir().unwrap();
-            let critic = tokio::task::spawn_local(async move { lint(client, cache.path()).await });
-            transport.ready().await;
-            tokio::time::pause();
-            tokio::time::advance(Duration::from_secs(1)).await;
-            settle().await;
-            assert!(
-                critic.is_finished(),
-                "the transport must stop at its 1s idle backstop, before the 7200s critic watchdog"
-            );
-            let error = critic
-                .await
-                .unwrap()
-                .expect_err("header silence yields no verdict");
-            assert!(
-                crate::command::topology_lint::fidelity_resume::LintIncomplete::caused(&error)
-                    .is_some(),
-                "HTTP header silence must pause: {error:#}"
-            );
-            tokio::time::resume();
+                let (client, mut transport) = client_for(Some(1), false, local).await;
+                let cache = tempfile::tempdir().unwrap();
+                let critic =
+                    tokio::task::spawn_local(async move { lint(client, cache.path()).await });
+                transport.ready().await;
+                tokio::time::pause();
+                let error = stopped_by_backstop(critic)
+                    .await
+                    .expect_err("header silence yields no verdict");
+                assert!(
+                    crate::command::topology_lint::fidelity_resume::LintIncomplete::caused(&error)
+                        .is_some(),
+                    "HTTP header silence must pause: {error:#}"
+                );
+                tokio::time::resume();
             }
         })
         .await;

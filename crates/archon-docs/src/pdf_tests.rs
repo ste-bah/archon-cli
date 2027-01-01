@@ -1,7 +1,7 @@
 use super::*;
 
+use crate::test_exec::write_executable;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
 fn png_bytes(width: u32, height: u32, payload_len: usize) -> Vec<u8> {
     let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -11,13 +11,6 @@ fn png_bytes(width: u32, height: u32, payload_len: usize) -> Vec<u8> {
     bytes.extend_from_slice(&[8, 2, 0, 0, 0]);
     bytes.resize(payload_len.max(64), 0x42);
     bytes
-}
-
-fn write_executable(path: &Path, body: &str) {
-    fs::write(path, body).unwrap();
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(path, perms).unwrap();
 }
 
 fn set_pdf_env(pdftotext: &Path, pdfimages: &Path, pdftoppm: &Path) {

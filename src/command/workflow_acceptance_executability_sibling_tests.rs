@@ -36,7 +36,7 @@ fn probe_copy_materializes_tracked_sibling_at_the_same_relative_path() {
     let commit = committed_repository(&repository);
     let command = "cd ../sibling && sh check.sh";
 
-    let mut contract: AcceptanceContract = serde_json::from_value(serde_json::json!({
+    let contract: AcceptanceContract = serde_json::from_value(serde_json::json!({
         "schema_version": 1, "prd": {"path":"p.md", "digest":"d"},
         "gap_policy": {"permitted_acceptance_ids":[], "forbidden_phrases":[], "required_fields":[]},
         "acceptance": [{"id":"AC-420", "criterion":"runs sibling", "check":{"kind":"command", "command":command, "cwd":"project_root"}, "judgment":{"verdict":"accepted", "counterexample":"", "reason":"", "host_call_id":"test"}}],
@@ -48,7 +48,7 @@ fn probe_copy_materializes_tracked_sibling_at_the_same_relative_path() {
         &project,
         &copy.repository,
         &repository,
-        &mut contract,
+        &contract,
     )
     .unwrap();
     let sibling_copy = copy.project.parent().unwrap().join("sibling");

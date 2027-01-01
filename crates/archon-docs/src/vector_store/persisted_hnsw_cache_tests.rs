@@ -1,6 +1,7 @@
 use super::*;
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn persisted_snapshot_cache_is_shared_across_search_threads() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -28,6 +29,7 @@ fn persisted_snapshot_cache_is_shared_across_search_threads() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn repeated_persisted_search_scans_reverse_ids_once() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -47,6 +49,7 @@ fn repeated_persisted_search_scans_reverse_ids_once() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn replacing_snapshot_releases_previous_worker() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -68,6 +71,7 @@ fn replacing_snapshot_releases_previous_worker() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn repeated_persisted_search_reuses_loaded_snapshot() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();

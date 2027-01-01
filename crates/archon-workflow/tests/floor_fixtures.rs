@@ -127,7 +127,7 @@ fn recorded_native_findings_are_reproducible() {
 }
 
 fn assert_parity(name: &str) {
-    let case = corpus().join(&name);
+    let case = corpus().join(name);
     let (_, contract, roots, _temporary) = inputs(&case);
     let expected: Value =
         serde_json::from_slice(&fs::read(case.join("expected.json")).unwrap()).unwrap();

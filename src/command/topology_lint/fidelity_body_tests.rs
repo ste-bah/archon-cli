@@ -233,7 +233,7 @@ async fn a_full_set_verdict_resolves_a_candidate_cluster_gap_without_blocking_th
         .expect("the whole set establishes the obligation");
     assert!(findings.is_empty(), "{report}");
     assert_eq!(critic.calls(), 2);
-    assert!(report.contains("set-level gap") == false, "{report}");
+    assert!(!report.contains("set-level gap"), "{report}");
 }
 
 #[tokio::test]

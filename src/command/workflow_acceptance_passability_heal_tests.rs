@@ -93,8 +93,7 @@ async fn host_command_freeze_repository_read_keeps_transient_io() {
         &FreezeResume::none(),
     )
     .await
-    .err()
-    .expect("injected read failure");
+    .expect_err("injected read failure");
     assert!(fault.fired());
     assert_eq!(
         crate::command::workflow_host_fault::classify(&error),
@@ -267,8 +266,7 @@ async fn host_command_freeze_repository_lock_missing_during_read_is_permanent() 
         &FreezeResume::none(),
     )
     .await
-    .err()
-    .expect("missing repository lock during read must require repair");
+    .expect_err("missing repository lock during read must require repair");
     assert!(fault.fired());
     assert_eq!(
         crate::command::workflow_host_fault::classify(&error),

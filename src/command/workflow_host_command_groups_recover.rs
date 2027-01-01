@@ -113,6 +113,8 @@ impl IdentityRecorder for Recorder {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         retained.extend(pins);
+        // The closure holds a test-only fault hook (`#[cfg(test)]`); outside tests it wraps one call.
+        #[cfg_attr(not(test), allow(clippy::redundant_closure_call))]
         let result = (|| {
             #[cfg(test)]
             tests::checkpoint(pins)?;

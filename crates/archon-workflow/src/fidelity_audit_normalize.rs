@@ -9,18 +9,17 @@ pub(super) fn normalize_text(text: &str, is_quote: bool) -> String {
     let mut prose = Vec::new();
     let mut index = 0;
     while index < chars.len() {
-        if chars[index] == '`' {
-            if let Some((content_start, close_start, close_end)) =
+        if chars[index] == '`'
+            && let Some((content_start, close_start, close_end)) =
                 fenced_code_span(&chars, index).or_else(|| code_span(&chars, index))
-            {
-                if !prose.is_empty() {
-                    segments.push((false, normalize_prose(&prose)));
-                    prose.clear();
-                }
-                segments.push((true, chars[content_start..close_start].iter().collect()));
-                index = close_end;
-                continue;
+        {
+            if !prose.is_empty() {
+                segments.push((false, normalize_prose(&prose)));
+                prose.clear();
             }
+            segments.push((true, chars[content_start..close_start].iter().collect()));
+            index = close_end;
+            continue;
         }
         prose.push(chars[index]);
         index += 1;

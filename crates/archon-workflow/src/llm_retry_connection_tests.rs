@@ -1,6 +1,8 @@
 use super::*;
-use archon_llm::provider::{LlmProvider, LlmRequest};
-use archon_llm::providers::OpenAiProvider;
+use archon_llm::provider::LlmError;
+use archon_llm::{provider_fault, transport_http};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -39,8 +41,41 @@ async fn answer(socket: &mut TcpStream) {
     socket.write_all(response.as_bytes()).await.unwrap();
 }
 
+type SendFn =
+    Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<(), LlmError>> + Send>> + Send + Sync>;
+
+/// Provider-neutral test double: this crate may not name a concrete
+/// provider, so the double speaks HTTP itself with the production connection
+/// policy (`transport_http::client_builder`, the builder every native provider
+/// uses; each provider's own fresh-connection test lives in archon-llm) and the
+/// shared fault conversion (`provider_fault`) that the retry loop classifies.
+fn http_send(address: String) -> SendFn {
+    let http = transport_http::client_builder().build().unwrap();
+    Box::new(move || {
+        let request = http
+            .post(format!("{address}/v1/chat/completions"))
+            .body("{}");
+        Box::pin(async move {
+            let response = request
+                .send()
+                .await
+                .map_err(provider_fault::from_transport)?;
+            let status = response.status().as_u16();
+            let headers = response.headers().clone();
+            let body = response
+                .text()
+                .await
+                .map_err(provider_fault::from_transport)?;
+            if status >= 400 {
+                return Err(provider_fault::from_status(status, &headers, body));
+            }
+            Ok(())
+        })
+    })
+}
+
 struct SocketClient {
-    provider: OpenAiProvider,
+    send: SendFn,
     attempts: Mutex<Vec<tokio::time::Instant>>,
 }
 
@@ -61,13 +96,7 @@ impl WorkflowLlmClient for SocketClient {
             .lock()
             .unwrap()
             .push(tokio::time::Instant::now());
-        self.provider
-            .complete(LlmRequest {
-                model: "AC-X-001".into(),
-                ..Default::default()
-            })
-            .await
-            .map_err(WorkflowError::port)?;
+        (self.send)().await.map_err(WorkflowError::port)?;
         Ok(WorkflowAgentOutcome::default())
     }
 }
@@ -107,7 +136,7 @@ async fn llm_retry_recovers_on_fresh_sockets_after_sleep_without_spinning() {
         reused
     });
     let fake = Arc::new(SocketClient {
-        provider: OpenAiProvider::new("AC-X-001".into(), Some(address), String::new()),
+        send: http_send(address),
         attempts: Mutex::new(Vec::new()),
     });
     let client: Arc<dyn WorkflowLlmClient> = fake.clone();

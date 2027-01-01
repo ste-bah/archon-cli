@@ -189,6 +189,15 @@ rstest = "0.22"
 # (stored entries only, so no compression features needed).
 zip = { version = "9.1.3", default-features = false }
 
+[workspace.lints.clippy]
+# result_large_err is allowed for the crates that opt in with `[lints] workspace = true`
+# (archon-llm, archon-sdk). Their Err types are archon_llm::provider::LlmError and
+# archon_llm::auth::AuthError (128-144 bytes), which every provider API returns unboxed,
+# and axum's `Result<_, Response>` handler idiom in archon-sdk. Boxing them at each call
+# site would change every signature and match arm for no measured gain. Decision note:
+# docs/decisions/implemented/2026-12-05-clippy-lints-that-are-allowed.md.
+result_large_err = "allow"
+
 [[bin]]
 name = "archon"
 path = "src/main.rs"

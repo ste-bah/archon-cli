@@ -67,8 +67,10 @@ pub(super) fn effective_directories(
     commands: &[Vec<String>],
     initial: &Path,
 ) -> (Vec<Vec<String>>, Vec<Option<PathBuf>>, bool) {
-    let mut state = ScopeState::default();
-    state.directory = Some(initial.to_path_buf());
+    let mut state = ScopeState {
+        directory: Some(initial.to_path_buf()),
+        ..ScopeState::default()
+    };
     let mut subshell_stack = Vec::new();
     let mut bases = Vec::with_capacity(commands.len());
     let mut expanded_commands = Vec::with_capacity(commands.len());
@@ -168,19 +170,12 @@ pub(super) fn effective_directories(
                 previous_ends: Vec::new(),
                 has_else: false,
             });
-        } else if matches!(first, "while" | "until" | "for" | "select") {
-            state.flow_stack.push(VariableFlow::Loop {
-                start: state.directory.clone(),
-                previous: state.previous_directory.clone(),
-                changed: false,
-                variables: state.variables.clone(),
-                assigned: std::collections::BTreeSet::new(),
-            });
-        } else if first == "do"
-            && !state
-                .flow_stack
-                .iter()
-                .any(|flow| matches!(flow, VariableFlow::Loop { .. }))
+        } else if matches!(first, "while" | "until" | "for" | "select")
+            || (first == "do"
+                && !state
+                    .flow_stack
+                    .iter()
+                    .any(|flow| matches!(flow, VariableFlow::Loop { .. })))
         {
             state.flow_stack.push(VariableFlow::Loop {
                 start: state.directory.clone(),

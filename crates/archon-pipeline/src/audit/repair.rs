@@ -109,7 +109,7 @@ impl PipelineAuditRun {
                 } if key == agent_key => Some(attempt),
                 _ => None,
             })
-            .last()
+            .next_back()
             .unwrap_or(0))
     }
 

@@ -182,7 +182,13 @@ export type WebChatAttachment = { fileName: string, sizeBytes: number, mimeType:
  * file was never ingested — rejected by policy, or the ingest failed.
  * Absent id and empty id are different facts, so this is never `""`.
  */
-documentId: string | null, };
+documentId: string | null, 
+/**
+ * What went wrong with this attachment after it was stored: the ingest failed, a stage after
+ * the ingest failed (`document_id` is then set: the text is in the store), or the ingest was
+ * not attempted. `null` when nothing did.
+ */
+failure: string | null, };
 
 export type WebChatSubmitRequest = { message: string, attachments: Array<WebChatAttachment>, };
 

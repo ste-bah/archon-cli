@@ -148,6 +148,8 @@ impl Journal {
         std::fs::rename(&temp, &paths.journal)
             .with_context(|| format!("recording publish journal {}", paths.journal.display()))?;
         crash_point(&format!("journal-replaced-{:?}", self.state));
+        // The closure holds a test-only fault hook (`#[cfg(test)]`); outside tests it wraps one call.
+        #[cfg_attr(not(test), allow(clippy::redundant_closure_call))]
         let flushed = (|| -> Result<()> {
             #[cfg(test)]
             if self.state == JournalState::Committed {

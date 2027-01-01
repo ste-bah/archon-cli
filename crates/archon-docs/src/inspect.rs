@@ -19,6 +19,8 @@ pub struct DocInspectOutput {
     pub pages: Vec<crate::models::PageArtifact>,
     pub ocr_runs: Vec<crate::models::OcrRun>,
     pub image_descriptions: Vec<crate::models::ImageDescription>,
+    /// What read the text of a PDF; `None` for another document and for one that is not read yet.
+    pub pdf_engine: Option<crate::pdf_engine::PdfEngine>,
     pub pdf_metrics: Option<crate::models::PdfIngestMetrics>,
     pub provenance_edges: Vec<crate::models::ProvenanceEdge>,
 }
@@ -32,6 +34,7 @@ pub fn inspect_document(db: &DbInstance, document_id: &str) -> Result<DocInspect
     let pages = store::list_pages_for_doc(db, document_id)?;
     let ocr_runs = store::list_ocr_runs_for_doc(db, document_id)?;
     let image_descriptions = store::list_image_descriptions_for_doc(db, document_id)?;
+    let pdf_engine = crate::pdf_engine::engine_of(db, &document)?;
     let pdf_metrics = store::get_pdf_metrics(db, document_id)?;
 
     // Collect all edges connected to this document's sub-artifacts:
@@ -73,6 +76,7 @@ pub fn inspect_document(db: &DbInstance, document_id: &str) -> Result<DocInspect
         pages,
         ocr_runs,
         image_descriptions,
+        pdf_engine,
         pdf_metrics,
         provenance_edges,
     })
@@ -89,6 +93,9 @@ pub fn format_inspect_output(output: &DocInspectOutput) -> String {
     lines.push(format!("  Content Hash: {}", output.document.content_hash));
     lines.push(format!("  Status:       {:?}", output.document.status));
     lines.push(format!("  Discovered:   {}", output.document.discovered_at));
+    if let Some(engine) = output.pdf_engine {
+        lines.push(format!("  PDF Engine:   {engine}"));
+    }
 
     if !output.pages.is_empty() {
         lines.push(String::new());

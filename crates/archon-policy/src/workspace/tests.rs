@@ -226,3 +226,31 @@ fn workspace_trust_directory_alias_does_not_transfer_when_retargeted() {
     std::os::unix::fs::symlink(&other, &alias).unwrap();
     assert!(!Review::at(&alias, file).unwrap().known());
 }
+
+/// Every setting that names a program a command starts (`crate::loader`'s list, which includes the
+/// native PDF extractor's interpreter and script and the video downloader) is part of what an
+/// approval records, so changing one after approval asks again.
+#[test]
+fn workspace_trust_records_every_program_setting_of_the_policy() {
+    let d = tempfile::tempdir().unwrap();
+    let root = project(d.path(), "programs");
+    for key in crate::loader::program_keys() {
+        let (table, name) = key.rsplit_once('.').unwrap();
+        let policy = format!("[{table}]\n{name} = 'fixture'\n");
+        let fields = snapshot::docs(&policy).unwrap();
+        assert!(
+            fields.contains_key(&format!("docs/.archon/policy.toml/{key}")),
+            "{key}"
+        );
+
+        fs::write(root.join(".archon/policy.toml"), &policy).unwrap();
+        let review = Review::at(&root, d.path().join("user.toml")).unwrap();
+        review.for_session().unwrap();
+        assert!(docs_allowed(&root, &policy), "{key}");
+        assert!(
+            !docs_allowed(&root, &policy.replace("fixture", "other")),
+            "{key}"
+        );
+        review.restrict();
+    }
+}

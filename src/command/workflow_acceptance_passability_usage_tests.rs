@@ -241,13 +241,11 @@ fn recognizes_external_parser_errors_and_requires_both_output_signals() {
         check(&cargo, repository.path()),
         std::env::var_os("PATH")
             .and_then(|path| super::resolve_executable("cargo", &path))
-            .and_then(|path| {
-                Some((
-                    "cargo".into(),
-                    path,
-                    "error: unexpected argument '--exact' found".into(),
-                ))
-            })
+            .map(|path| (
+                "cargo".into(),
+                path,
+                "error: unexpected argument '--exact' found".into(),
+            ))
     );
 
     let python = runs("usage: tool [options]\nerror: unrecognized arguments: --x\n");

@@ -182,7 +182,7 @@ impl ScriptToolHost {
         // would compile, run, and consult a callback that is always `None` —
         // the gate present and inert, which is worse than absent because it
         // reads as closed.
-        crate::command::world_model::configure_tool_run_context(&config, &mut context);
+        crate::command::world_model::configure_tool_run_context(config, &mut context);
         let mut registry = archon_core::dispatch::create_default_registry(working_dir, None);
         // Script Bash keeps the historical default classifier so a configured
         // safe-command exception cannot skip workflow tool-run admission.

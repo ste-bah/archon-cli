@@ -31,6 +31,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # The PDF-native tests find scripts/archon_pdf_native_sidecar.py by walking up
+  # from the test executable. When CARGO_TARGET_DIR lies outside the checkout,
+  # that walk never reaches the repository and six archon-docs ingest tests see
+  # the flat-text route. Name the script.
+  ARCHON_PDF_NATIVE_SCRIPT: ${{ github.workspace }}/scripts/archon_pdf_native_sidecar.py
 
 jobs:
   fmt:
@@ -38,6 +43,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Two tracked paths differing only by case (README.md beside
+      # readme.md) break every case-insensitive checkout and put two files
+      # in the tree on Linux. The check reads the index, so it needs nothing
+      # installed and runs before the Rust steps.
+      - name: Check for case-colliding tracked paths
+        run: bash scripts/ci/check_case_collisions.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -687,6 +698,16 @@ jobs:
       - *posix-rust-toolchain
       - *macos-rust-shims
       - *linux-system-deps
+      # The PDF tests need poppler. On a hosted Linux runner it is installed here, and the
+      # tests that need it run strictly: ARCHON_TEST_REQUIRE_PDF_TOOLS=1 makes a missing
+      # program a failure. Elsewhere they skip. The hybrid engine's packages (AGPL) are not
+      # installed in a Rust job, so the tests that need them skip here too.
+      - name: Install poppler for the PDF tests
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get install -y poppler-utils
+          pdftotext -v
+          echo "ARCHON_TEST_REQUIRE_PDF_TOOLS=1" >> "$GITHUB_ENV"
       - *linux-mold
       - *install-nextest
       - *install-nextest-windows
@@ -1007,6 +1028,42 @@ jobs:
             tests/python/test_security_guidance_extensibility.py
       - name: Run Issue 115 live smoke
         run: python3 tests/python/live_issue_115_smoke.py
+
+  # The checks of a finished ingest (scripts/ingestion), the tests of the native
+  # PDF sidecar, and the sidecar's selftest. From Python 3.12 on, unittest exits 5
+  # when it collects no test, so an empty or renamed folder fails the job. The
+  # sidecar's tests skip where a tool is missing; the third step fails instead.
+  ingestion-python-tests:
+    name: ingestion checks and PDF sidecar (python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # This job installs poppler and the sidecar's packages, so it declares them: a
+    # PDF test that finds one missing here fails instead of skipping.
+    env:
+      ARCHON_TEST_REQUIRE_PDF_TOOLS: "1"
+      ARCHON_TEST_REQUIRE_PDF_PACKAGES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install poppler
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+      - name: Install the sidecar's Python packages
+        run: python3 -m pip install -r scripts/pdf-native-requirements.txt
+      - name: Check that pdftotext and the packages are there
+        run: |
+          pdftotext -v
+          python3 -c 'import pymupdf, pymupdf.layout, pymupdf4llm, onnxruntime'
+      - name: Test the ingestion checks
+        run: python3 -m unittest discover -v -s scripts/ingestion/tests
+      - name: Test the PDF sidecar
+        run: python3 -m unittest discover -v -s scripts/tests -p 'test_pdf_native_*.py'
+      - name: Run the PDF sidecar's selftest
+        run: python3 scripts/archon_pdf_native_sidecar.py --selftest --output /dev/null
 
   # #325: the workflow script suites are plain node files (no npm project), so
   # nothing ran them and their pass was local only. Suites are discovered by

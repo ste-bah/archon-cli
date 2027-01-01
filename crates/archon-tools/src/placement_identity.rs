@@ -7,11 +7,24 @@
 //! removed and registered again under the same name and branch. None of
 //! these is the place the agent was confined to. So the identity holds the
 //! directory's generation (its file identity: device and inode, or on Windows
-//! volume serial and 128-bit file ID; and its creation time where recorded), and,
+//! volume serial and 128-bit file ID; its creation time where recorded; and, on
+//! Linux, its inode generation number where the file system keeps one), and,
 //! inside a git repository, the working tree the repository itself registers
 //! for it and the generation of its git directory. A directory whose file
 //! identity cannot be read has no placement: a path and a writable creation
 //! time alone cannot tell a replacement apart.
+//!
+//! The generation number is what tells apart a directory removed and made
+//! again at the same path: ext4 hands the freed inode straight back,
+//! and the kernel stamps creation times from a coarse clock, so inode and
+//! birth time agree in most fast tries. A reused inode gets a new generation
+//! (`FS_IOC_GETVERSION`; ext2/3/4, XFS, Btrfs, F2FS). Where it cannot be read
+//! (another platform, a file system without the ioctl such as tmpfs, a
+//! directory the holder may not open for reading) the stamp records none and
+//! the comparison is the older (device, inode, birth) one, with that gap. It
+//! is read from the directory the same open handle names, so a directory
+//! swapped while its identity is being read is refused rather than stamped
+//! with another directory's generation.
 use std::path::{Path, PathBuf};
 
 /// Device and inode, or the full Windows volume serial and 128-bit file ID.
@@ -30,6 +43,8 @@ struct Stamp {
     node: NodeIdentity,
     /// Creation time where the file system records one.
     born: Option<std::time::SystemTime>,
+    /// Inode generation number where the file system keeps one (Linux).
+    generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,7 +96,10 @@ impl Stamp {
             return Err(format!("{} is not a directory", path.display()));
         }
         let node = file_identity(&path, &meta);
-        Self::from_parts(path, node, meta.created().ok())
+        let generation = generation(&path, &meta)?;
+        let mut stamp = Self::from_parts(path, node, meta.created().ok())?;
+        stamp.generation = generation;
+        Ok(stamp)
     }
 
     fn from_parts(
@@ -95,8 +113,51 @@ impl Stamp {
                 path.display()
             )
         })?;
-        Ok(Self { path, node, born })
+        Ok(Self {
+            path,
+            node,
+            born,
+            generation: None,
+        })
     }
+}
+
+/// The inode generation of the directory `meta` describes, `None` where it
+/// cannot be read. An error only when the directory opened at `path` is no
+/// longer the one `meta` describes: it was replaced while being read.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn generation(path: &Path, meta: &std::fs::Metadata) -> Result<Option<u64>, String> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let Ok(dir) = std::fs::File::open(path) else {
+        return Ok(None);
+    };
+    let opened = dir
+        .metadata()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
+        return Err(format!(
+            "{} was replaced while its identity was read",
+            path.display()
+        ));
+    }
+    // The kernel writes an int; the buffer is the ioctl's declared long.
+    let mut value: libc::c_long = 0;
+    // SAFETY: `dir` is an open descriptor for the whole call and `value` is a
+    // live, writable buffer at least as large as what FS_IOC_GETVERSION writes.
+    let status = unsafe {
+        libc::ioctl(
+            dir.as_raw_fd(),
+            libc::FS_IOC_GETVERSION,
+            std::ptr::addr_of_mut!(value),
+        )
+    };
+    Ok((status == 0).then_some(value as u64))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn generation(_path: &Path, _meta: &std::fs::Metadata) -> Result<Option<u64>, String> {
+    Ok(None)
 }
 
 #[cfg(unix)]

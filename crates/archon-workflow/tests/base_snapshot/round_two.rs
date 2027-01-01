@@ -192,7 +192,8 @@ fn empty_and_unborn_baselines_hold_nothing() {
         })
         .is_err()
     );
-    for base in ["unborn"] {
+    {
+        let base = "unborn";
         write(root, "live", b"live");
         let snapshot =
             snapshot_deliverables(&tree(root, base), root, ["absent", "live", "other"]).unwrap();

@@ -53,6 +53,7 @@ before accepting. If settings change during review, repeat the review.
 | MCP server command, arguments, environment, URL, headers or tool policy | Yes |
 | API destinations, authentication, provider configuration or credential references | Yes |
 | Document model destination, provider, key reference or Marker interpreter, sidecar or URL | Yes |
+| The interpreter or script of the native PDF reader, or the video downloader | Yes |
 | Project OpenBB interpreter installation, replacement or path change | Yes |
 
 An approval records SHA-256 fingerprints under
@@ -95,6 +96,74 @@ settings must match an approval before they can override earlier settings.
 If no policy file exists, Archon uses default-deny for network, VLM,
 game-theory Tier 11, MCP exposure, cloud learning workers, and governed-learning
 auto-apply.
+
+### A file that does not load
+
+When a policy file is there but archon cannot read it or it does not parse, archon does not know what the file
+forbids. So these do not go on with the default policy. They stop with the same sentence, which names the file:
+
+- `docs ingest`, `docs reprocess`, `docs search`, `docs doctor`, `kb ingest`, `kb reprocess` and `video ingest`
+- the tools `DocIngest` and `DocSearch` of a session
+- a web chat message with files
+- the dashboard, with `archon web` and with `/web`: it does not start
+
+```text
+Error: policy failed to load for workspace /work — refusing to fall back to the default policy: policy parse error at /work/.archon/policy.toml: …
+```
+
+A link that leads to no file, and a folder that you may not open, are faults too. Only a file that is not there
+counts as no policy. Some other commands, among them those of the world model, still go on with the default policy.
+
+### Settings that name a program
+
+A project folder is often somebody else's, so it does not choose which programs archon runs. These settings are
+taken from `/etc/archon/policy.toml` and `~/.archon/policy.toml`, and from `<workspace>/.archon/policy.toml` only
+while you have approved that folder as it is ([Folder approval](#folder-approval)); the approval records each of them:
+
+| Setting | Program | Variable for the same |
+|---|---|---|
+| `policy.docs.pdf.pdf_native_python` | the Python that reads PDFs with real text | `ARCHON_PDF_NATIVE_PYTHON` |
+| `policy.docs.pdf.pdf_native_script` | the script it runs | `ARCHON_PDF_NATIVE_SCRIPT` |
+| `policy.docs.pdf.marker_python` | the Python of Marker | none |
+| `policy.docs.pdf.marker_sidecar` | the script of Marker | none |
+| `policy.video.acquire.external_downloader_bin` | the video downloader | `ARCHON_YTDLP_BIN` |
+
+Write the full path, in an approved project's file too. The name of a command without a folder, such as `python3.12`, is looked up on the `PATH` and is fine
+too, but not for the two scripts. Any other relative path is refused, also in your own file: it would mean
+another file in each folder you start archon in. `~` is not expanded.
+
+When `<workspace>/.archon/policy.toml` of a folder that is not approved, or that changed since, has one of these
+settings, archon does not use it:
+
+- `docs ingest`, `docs reprocess`, `kb ingest`, `kb reprocess` and a web chat message with files stop because of one of
+  the first four, and `video ingest` because of the last. They stop before they open the store, so nothing is ingested
+  and no stored document changes.
+- `archon docs doctor` lists the setting as `refused`. For the first four it ends with an error.
+- Every other command gives one warning and uses the rest of the file.
+
+```text
+Error: nothing was ingested and no stored document was changed. /work/.archon/policy.toml: policy.docs.pdf.marker_python is not used: it names a program, and a project folder does not choose which program archon runs unless you approved the folder as it is (`archon trust add`). Delete it from this file. If it is yours, write it in your own policy, /home/you/.archon/policy.toml, with the full path.
+```
+
+A value that is already in force, from your own file or built in, is passed over without a word.
+
+On Windows, your own file is `%USERPROFILE%\.archon\policy.toml`; the `/etc` file cannot name a program there.
+
+### Settings that archon does not read
+
+Every table except the older `[vlm]` starts with `policy.`. A table or key that this version of
+archon does not read has no effect. Archon warns of it and uses the rest of the file, so one file
+can serve several versions of archon. For example, a file with the table `[docs.pdf]` and the
+misspelt key `pdf_engine` in `[policy.docs.pdf]` gives:
+
+```text
+warning: /work/.archon/policy.toml: this version of archon does not read [docs.pdf] (did you mean [policy.docs.pdf]?), policy.docs.pdf.pdf_engine; the rest of the file is used
+```
+
+Each file gives one such line in a run, on standard error and in the log. The terminal interface
+writes it before it opens; while it is open, a new warning goes to the log only. `archon docs
+doctor` also lists the ignored settings in its report. A wrong value for a setting that archon
+does read, such as an unknown `pdf_native_engine`, is still an error.
 
 ## Example
 
@@ -219,6 +288,10 @@ provider and the matching worker/network policy allows it. Local Ollama requires
 
 PDF image extraction is enabled by default through `[policy.docs.pdf]`, but VLM
 calls for those extracted images still require the normal VLM gates.
+`pdf_native_engine` chooses the engine that reads PDFs with real text: `"tsv"`
+(the default), `"hybrid"` or `"pymupdf"`. The last two need Python packages under
+the AGPL-3.0 that archon does not ship; see
+[the PDF engines](ingestion/engines.md).
 `render_text_pdf_pages = false` means full-page rendering is only used for
 scanned/image-only fallback unless explicitly enabled.
 `image_enrichment_workers` is clamped to `1..16` and controls OCR/VLM image
@@ -261,7 +334,6 @@ dedupe_threshold = 0.94
 
 [policy.video.acquire]
 browser_profile = "default"
-external_downloader_bin = "yt-dlp"
 po_token_provider = ""
 
 [policy.video.asr]
@@ -293,7 +365,8 @@ summary is disabled by default and writes one `video_summary` chunk only when
 For local video ASR, set `[policy.video.asr].provider = "whisper-cpp"` and point
 `ARCHON_WHISPER_BIN` at `whisper-cli` when it is not on `PATH`. YouTube ingest
 requires both `allow_youtube = true` and `allow_external_downloaders = true`.
-`external_downloader_bin` or `ARCHON_YTDLP_BIN` selects the `yt-dlp` binary;
+Archon runs the `yt-dlp` on the `PATH`; `external_downloader_bin` in your own
+policy ([not the project's](#settings-that-name-a-program)) or `ARCHON_YTDLP_BIN` selects another one;
 `ARCHON_FFMPEG_BIN` is used by both Archon audio/frame extraction and `yt-dlp`
 format merging. When `allow_caption_capture = true`, Archon tries governed
 English caption capture before ASR and falls back to `[policy.video.asr]` when

@@ -12,6 +12,7 @@ use crate::ingest::{
     IngestFileResult, PipelineOutcome, is_ocr_runnable, is_supported_media_type,
     run_ingest_pipeline_with_bytes,
 };
+use crate::ingest_resume::Registration;
 use crate::models::{DocumentStatus, ProcessingJob, SourceDocument};
 use crate::schema::ensure_doc_schema;
 use crate::store;
@@ -30,42 +31,31 @@ pub async fn ingest_bytes_source_with_policy(
             media_type: media_type.to_string(),
         });
     }
+    crate::tool_path::check_variables(media_type)?;
 
     let content_hash = sha256_hex(content_bytes);
-    let document_id = format!("doc-{}", uuid::Uuid::new_v4());
     let now = chrono::Utc::now().to_rfc3339();
 
-    let mut claim_slot = store::ClaimSlot::for_content(db, &content_hash).map_err(storage)?;
-    let reservation = store::reserve_doc_source_by_hash(
-        db,
-        &SourceDocument {
-            document_id: document_id.clone(),
-            source_path: source_path.to_string(),
-            media_type: media_type.to_string(),
-            content_hash: content_hash.clone(),
-            discovered_at: now.clone(),
-            status: DocumentStatus::Discovered,
-        },
-        &mut claim_slot,
-    )
-    .map_err(storage)?;
-
-    let (document_id, claim) = match reservation {
-        store::HashReservation::Registered(claim) => (document_id, claim),
-        store::HashReservation::Resume(existing, claim) => {
-            crate::ingest_resume::resume_registration(db, &existing, source_path)?;
-            (existing.document_id, claim)
-        }
-        store::HashReservation::Duplicate(existing) => {
-            info!(
-                source = %source_path,
-                hash = %content_hash,
-                existing = %existing.document_id,
-                "Skipping duplicate byte source"
-            );
-            return Ok(crate::ingest_resume::duplicate_result(existing.document_id));
-        }
+    let doc = SourceDocument {
+        document_id: format!("doc-{}", uuid::Uuid::new_v4()),
+        source_path: source_path.to_string(),
+        media_type: media_type.to_string(),
+        content_hash,
+        discovered_at: now.clone(),
+        status: DocumentStatus::Discovered,
     };
+    let mut slots = crate::ingest_resume::ClaimSlots::for_content(db, &doc.content_hash)?;
+    let (document_id, claim, retried_failed) =
+        match crate::ingest_resume::register(db, &doc, &mut slots)? {
+            Registration::Process {
+                document_id,
+                claim,
+                retried_failed,
+            } => (document_id, claim, retried_failed),
+            Registration::Duplicate(existing) => {
+                return Ok(crate::ingest_resume::duplicate_result(existing));
+            }
+        };
 
     store::insert_processing_job(
         db,
@@ -82,7 +72,7 @@ pub async fn ingest_bytes_source_with_policy(
     .map_err(storage)?;
 
     let mut ocr_skipped = false;
-    let mut pipeline_failed = false;
+    let mut failure = None;
     let mut outcome = PipelineOutcome::default();
     if is_ocr_runnable(media_type) {
         store::update_doc_status(db, &document_id, &DocumentStatus::Ingesting).map_err(storage)?;
@@ -106,13 +96,18 @@ pub async fn ingest_bytes_source_with_policy(
         {
             Ok(pipeline_outcome) => {
                 outcome = pipeline_outcome;
-                store::finish_claimed_ingest(db, &document_id, &DocumentStatus::Ingested, claim)
-                    .map_err(storage)?;
+                failure = crate::ingest_resume::admit(db, &document_id, media_type, &mut outcome)?;
+                let status = if failure.is_some() {
+                    DocumentStatus::Failed
+                } else {
+                    DocumentStatus::Ingested
+                };
+                store::finish_claimed_ingest(db, &document_id, &status, claim).map_err(storage)?;
             }
             // The claim is released, not completed: the next run resumes it.
             Err(e @ DocsError::StoreBusy(_)) => return Err(e),
             Err(e) => {
-                pipeline_failed = true;
+                failure = Some(crate::ingest_resume::one_line(&e.to_string()));
                 outcome.warnings.push(format!("OCR pipeline failed: {e}"));
                 store::finish_claimed_ingest(db, &document_id, &DocumentStatus::Failed, claim)
                     .map_err(storage)?;
@@ -122,6 +117,10 @@ pub async fn ingest_bytes_source_with_policy(
                     error = %e,
                     "byte-source OCR pipeline failed; document set to Failed"
                 );
+                // A fault of the run is the error itself, as in ingest.rs.
+                if e.stops_the_run() {
+                    return Err(e);
+                }
             }
         }
     } else {
@@ -130,11 +129,16 @@ pub async fn ingest_bytes_source_with_policy(
             .map_err(storage)?;
     }
 
+    if retried_failed {
+        let note = crate::ingest_resume::retried_note(&document_id);
+        outcome.warnings.insert(0, note);
+    }
     Ok(IngestFileResult {
         document_id,
         was_new: true,
         ocr_skipped,
-        pipeline_failed,
+        pipeline_failed: failure.is_some(),
+        failure,
         warnings: outcome.warnings,
         image_embeddings_stored: outcome.image_embeddings_stored,
         vlm_descriptions: outcome.vlm_descriptions,
@@ -174,16 +178,21 @@ fn storage(error: anyhow::Error) -> DocsError {
 }
 
 #[cfg(test)]
+#[path = "ingest_bytes_retry_tests.rs"]
+mod retry_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn test_db() -> DbInstance {
+    pub(super) fn test_db() -> DbInstance {
         let db = DbInstance::new("mem", "", "").unwrap();
         ensure_doc_schema(&db).unwrap();
         db
     }
 
     #[tokio::test]
+    #[serial_test::serial(docs_global_state)]
     async fn byte_source_keeps_original_source_path() {
         let db = test_db();
         let result = ingest_bytes_source_with_policy(
@@ -208,6 +217,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial(docs_global_state)]
     async fn byte_source_deduplicates_by_content_hash() {
         let db = test_db();
         let first = ingest_bytes_source_with_policy(
@@ -234,6 +244,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial(docs_global_state)]
     async fn byte_source_accepts_csv_media() {
         let db = test_db();
         let result = ingest_bytes_source_with_policy(
@@ -259,6 +270,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial(docs_global_state)]
     async fn byte_source_accepts_structured_text_media() {
         let db = test_db();
         let result = ingest_bytes_source_with_policy(

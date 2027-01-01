@@ -9,6 +9,9 @@
 //! as that row survives, re-ingesting the same bytes reports `Skipped: 1 duplicates` with
 //! `was_new == false`. An ingest killed partway through leaves exactly that row behind (it is
 //! inserted before the pipeline runs), which is the bug this command exists to clear.
+//!
+//! The native ingest's `doc_figure_placements` row (one per document) goes with the generated
+//! evidence; a store that never created the relation has nothing to remove and is not given one.
 
 use std::collections::BTreeMap;
 
@@ -50,9 +53,11 @@ pub fn delete_document(db: &DbInstance, document_id: &str) -> Result<DeletedDocu
         .map(|chunk| chunk.chunk_id)
         .collect::<Vec<_>>();
 
+    // Vectors first: a store that cannot be opened fails the delete before any row is gone, so
+    // the document is never reported deleted with its vectors left behind.
+    let vectors = remove_raw_vectors(db, &chunk_ids)?;
     let cleared = crate::reprocess::clear_generated_evidence(db, document_id)?;
     remove_registration_rows(db, document_id)?;
-    let vectors = remove_raw_vectors(&chunk_ids);
 
     Ok(DeletedDocument {
         document_id: document_id.to_string(),
@@ -95,23 +100,30 @@ fn remove_registration_rows(db: &DbInstance, document_id: &str) -> Result<(), Do
     )
 }
 
-/// Best-effort removal of raw vectors. The vector store lives outside the Cozo DB and may be
-/// locked by a running indexer; failing the whole delete over it would leave the caller with a
-/// half-deleted document, whereas a leftover vector is inert — semantic search resolves every
-/// hit through `doc_chunks` and drops ids that no longer exist.
-fn remove_raw_vectors(chunk_ids: &[String]) -> usize {
+/// Remove the document's raw vectors from the store its database's writers use, returning how
+/// many were removed.
+///
+/// The store is resolved by [`crate::vector_store::store_dir_for_db`], the same function every
+/// writer and reader uses: from the *database's* location, never the process's working
+/// directory (opening `<cwd>/.archon/doc-vector-store` made two deletes run from a checkout
+/// contend for it). An absent store is nothing to remove and is not created. A store that exists
+/// and cannot be opened or written is an error naming it: reported as a removal it did not make,
+/// it left vectors behind that `docs vector-prune` then found as orphans.
+fn remove_raw_vectors(db: &DbInstance, chunk_ids: &[String]) -> Result<usize, DocsError> {
     if chunk_ids.is_empty() {
-        return 0;
+        return Ok(0);
     }
-    match crate::vector_store::DocVectorStore::acquire_default()
-        .and_then(|store| store.delete_chunks(chunk_ids))
-    {
-        Ok(removed) => removed,
-        Err(error) => {
-            tracing::warn!(%error, "vector store cleanup failed; orphaned vectors left behind");
-            0
-        }
-    }
+    let Some(store) = crate::vector_store::DocVectorStore::existing_for_db(db)
+        .map_err(|error| storage(format!("{error:#}")))?
+    else {
+        return Ok(0);
+    };
+    store.delete_chunks(chunk_ids).map_err(|error| {
+        storage(format!(
+            "remove vectors from vector store {}: {error:#}",
+            crate::vector_store::store_dir_for_db(db).display()
+        ))
+    })
 }
 
 fn run_rm(
@@ -240,6 +252,86 @@ mod tests {
             crate::index_queue::stats(&db).unwrap().pending,
             0,
             "pending index-queue jobs outlived the document"
+        );
+    }
+
+    fn put_placement(db: &DbInstance, document_id: &str) {
+        crate::pdf_native_source::ensure_figure_placements(db).unwrap();
+        let mut p = BTreeMap::new();
+        p.insert("did".to_string(), DataValue::from(document_id));
+        db.run_script(
+            "?[document_id, placements, kept, skipped, source] <- [[$did, '[]', 0, 0, 'sidecar']] \
+             :put doc_figure_placements {document_id => placements, kept, skipped, source}",
+            p,
+            ScriptMutability::Mutable,
+        )
+        .unwrap();
+    }
+
+    fn placement_ids(db: &DbInstance) -> Vec<String> {
+        db.run_script(
+            "?[d] := *doc_figure_placements{document_id: d}",
+            Default::default(),
+            ScriptMutability::Immutable,
+        )
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r[0].get_str().unwrap().to_string())
+        .collect()
+    }
+
+    // The native ingest's `doc_figure_placements` row goes with the document; another
+    // document's row stays.
+    #[tokio::test]
+    #[serial_test::serial(docs_global_state)]
+    async fn delete_removes_the_documents_figure_placements_row_and_no_other() {
+        let db = test_db();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.md");
+        fs::write(&path, "Figure 1 shows the impulse.\n").unwrap();
+        let policy = archon_policy::EffectivePolicy::default();
+        let doc = ingest_file_with_policy(&db, &path, &policy).await.unwrap();
+        put_placement(&db, &doc.document_id);
+        put_placement(&db, "doc-other");
+
+        delete_document(&db, &doc.document_id).unwrap();
+
+        assert_eq!(placement_ids(&db), vec!["doc-other".to_string()]);
+    }
+
+    // A document with no placements row (a tsv or flat-text ingest), in a store that has never
+    // created `doc_figure_placements`, deletes without error and does not create the relation.
+    #[tokio::test]
+    #[serial_test::serial(docs_global_state)]
+    async fn delete_without_a_placements_relation_is_not_an_error() {
+        let db = test_db();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plain.md");
+        fs::write(&path, "No figures here.\n").unwrap();
+        let policy = archon_policy::EffectivePolicy::default();
+        let doc = ingest_file_with_policy(&db, &path, &policy).await.unwrap();
+
+        delete_document(&db, &doc.document_id).unwrap();
+
+        assert!(
+            store::get_doc_source(&db, &doc.document_id)
+                .unwrap()
+                .is_none()
+        );
+        let relations = db
+            .run_script(
+                "::relations",
+                Default::default(),
+                ScriptMutability::Immutable,
+            )
+            .unwrap();
+        assert!(
+            !relations
+                .rows
+                .iter()
+                .any(|r| r[0].get_str() == Some("doc_figure_placements")),
+            "delete created doc_figure_placements"
         );
     }
 

@@ -36,7 +36,7 @@ async fn legacy_resume_preflights_and_reports_every_missing_agent_key() {
     .to_string();
     for key in missing {
         assert!(
-            error.contains(&key),
+            error.contains(key),
             "missing key {key} must be reported: {error}"
         );
     }

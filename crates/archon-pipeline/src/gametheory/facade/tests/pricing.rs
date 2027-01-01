@@ -82,8 +82,7 @@ fn budgeted_execution_refuses_unpriced_model_before_dispatch() {
         &test_options(),
         None,
     ))
-    .err()
-    .expect("unpriced model must refuse");
+    .expect_err("unpriced model must refuse");
     assert!(error.to_string().contains("configured-model"));
 }
 

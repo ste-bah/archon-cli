@@ -6,7 +6,8 @@ use crate::vlm::gemini::{DEFAULT_GEMINI_MODEL, GeminiVlmProvider};
 use crate::vlm::ollama::{DEFAULT_OLLAMA_MODEL, OllamaVlmProvider};
 use crate::vlm::openai_compat::{DEFAULT_OPENAI_COMPAT_MODEL, OpenAiCompatVlmProvider};
 use crate::vlm::{
-    RegisteredVlmProvider, VlmProviderMetadata, clear_provider, set_registered_provider,
+    RegisteredVlmProvider, RunProvider, VlmDescriptionProvider, VlmProviderMetadata,
+    clear_provider, set_registered_provider,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,14 +60,45 @@ impl VlmProviderInitReport {
     }
 }
 
+/// Registers the policy's provider for the whole process, in place of the one before.
 pub fn configure_registered_provider(
     policy: &archon_policy::EffectivePolicy,
 ) -> VlmProviderInitReport {
     clear_provider();
+    let (provider, report) = with_report(build_provider(policy));
+    if let Some(provider) = provider {
+        set_registered_provider(provider);
+    }
+    report
+}
 
+/// The policy's provider for one ingest run, registered nowhere; see [`crate::vlm::in_run`].
+/// It asks the provider whether it is there, so call it where blocking is allowed.
+pub fn provider_for_run(
+    policy: &archon_policy::EffectivePolicy,
+) -> (RunProvider, VlmProviderInitReport) {
+    let (provider, report) = with_report(build_provider(policy));
+    (RunProvider::new(provider), report)
+}
+
+/// A provider that is ready, or the report that says why there is none.
+type Built = Result<RegisteredVlmProvider, VlmProviderInitReport>;
+
+fn with_report(built: Built) -> (Option<RegisteredVlmProvider>, VlmProviderInitReport) {
+    match built {
+        Ok(provider) => {
+            let (id, model) = (&provider.metadata.provider, &provider.metadata.model);
+            let report = VlmProviderInitReport::registered(id, model);
+            (Some(provider), report)
+        }
+        Err(report) => (None, report),
+    }
+}
+
+fn build_provider(policy: &archon_policy::EffectivePolicy) -> Built {
     let decision = policy.docs_vlm_decision();
     if !decision.allowed {
-        return VlmProviderInitReport::disabled(decision.reason);
+        return Err(VlmProviderInitReport::disabled(decision.reason));
     }
 
     match policy.docs.vlm.provider.as_str() {
@@ -74,10 +106,14 @@ pub fn configure_registered_provider(
         "gemini" => configure_gemini(policy),
         "anthropic" => configure_anthropic(policy),
         "openai-compat" => configure_openai_compat(policy),
-        "disabled" | "" => VlmProviderInitReport::disabled("VLM provider disabled by policy"),
-        other => {
-            VlmProviderInitReport::skipped(other, "", format!("unsupported VLM provider '{other}'"))
-        }
+        "disabled" | "" => Err(VlmProviderInitReport::disabled(
+            "VLM provider disabled by policy",
+        )),
+        other => Err(VlmProviderInitReport::skipped(
+            other,
+            "",
+            format!("unsupported VLM provider '{other}'"),
+        )),
     }
 }
 
@@ -219,118 +255,76 @@ pub fn diagnostic_report(policy: &archon_policy::EffectivePolicy) -> VlmProvider
     }
 }
 
-fn configure_ollama(policy: &archon_policy::EffectivePolicy) -> VlmProviderInitReport {
-    let provider = match OllamaVlmProvider::from_policy(&policy.docs.vlm.ollama) {
-        Ok(provider) => provider,
-        Err(e) => {
-            return VlmProviderInitReport::skipped(
-                "ollama",
-                policy.docs.vlm.ollama.model.clone(),
-                e.to_string(),
-            );
-        }
-    };
-    let provider_id = provider.provider_id();
-    let model = provider.model().to_string();
-    if let Err(e) = provider.health_check() {
-        tracing::warn!(
-            provider = provider_id,
-            model = %model,
-            error = %e,
-            "vlm provider health check failed; image descriptions will be skipped"
-        );
-        return VlmProviderInitReport::skipped(provider_id, model, e.to_string());
-    }
-    set_registered_provider(RegisteredVlmProvider::new(
-        VlmProviderMetadata::new(provider_id, model.clone(), 0.0),
-        Box::new(provider),
-    ));
-    VlmProviderInitReport::registered(provider_id, model)
+fn configure_ollama(policy: &archon_policy::EffectivePolicy) -> Built {
+    let settings = &policy.docs.vlm.ollama;
+    let provider = OllamaVlmProvider::from_policy(settings)
+        .map_err(|e| skipped_for("ollama", &settings.model, e))?;
+    let (id, model) = (provider.provider_id(), provider.model().to_string());
+    let health = provider.health_check();
+    health.map_err(|e| unhealthy(id, &model, None, e))?;
+    Ok(ready(id, model, provider))
 }
 
-fn configure_gemini(policy: &archon_policy::EffectivePolicy) -> VlmProviderInitReport {
-    let Some(api_key) = resolve_google_api_key(&policy.docs.vlm.gemini.api_key_env) else {
-        return VlmProviderInitReport::skipped(
+fn configure_gemini(policy: &archon_policy::EffectivePolicy) -> Built {
+    let settings = &policy.docs.vlm.gemini;
+    let Some(api_key) = resolve_google_api_key(&settings.api_key_env) else {
+        return Err(VlmProviderInitReport::skipped(
             "gemini",
-            policy.docs.vlm.gemini.model.clone(),
-            google_api_key_missing_message(&policy.docs.vlm.gemini.api_key_env),
-        );
+            settings.model.clone(),
+            google_api_key_missing_message(&settings.api_key_env),
+        ));
     };
-    let provider = match GeminiVlmProvider::from_policy(&policy.docs.vlm.gemini, api_key) {
-        Ok(provider) => provider,
-        Err(e) => {
-            return VlmProviderInitReport::skipped(
-                "gemini",
-                policy.docs.vlm.gemini.model.clone(),
-                e.to_string(),
-            );
-        }
-    };
-    let provider_id = provider.provider_id();
-    let model = provider.model().to_string();
-    if let Err(e) = provider.health_check() {
-        tracing::warn!(
-            provider = provider_id,
-            model = %model,
-            error = %e,
-            "vlm provider health check failed; image descriptions will be skipped"
-        );
-        return VlmProviderInitReport::skipped(provider_id, model, e.to_string());
-    }
-    set_registered_provider(RegisteredVlmProvider::new(
-        VlmProviderMetadata::new(provider_id, model.clone(), 0.0),
-        Box::new(provider),
-    ));
-    VlmProviderInitReport::registered(provider_id, model)
+    let provider = GeminiVlmProvider::from_policy(settings, api_key)
+        .map_err(|e| skipped_for("gemini", &settings.model, e))?;
+    let (id, model) = (provider.provider_id(), provider.model().to_string());
+    let health = provider.health_check();
+    health.map_err(|e| unhealthy(id, &model, None, e))?;
+    Ok(ready(id, model, provider))
 }
 
-fn configure_anthropic(policy: &archon_policy::EffectivePolicy) -> VlmProviderInitReport {
-    match build_anthropic_provider(policy) {
-        Ok(provider) => {
-            let provider_id = provider.provider_id();
-            let model = provider.model().to_string();
-            set_registered_provider(RegisteredVlmProvider::new(
-                VlmProviderMetadata::new(provider_id, model.clone(), 0.0),
-                Box::new(provider),
-            ));
-            VlmProviderInitReport::registered(provider_id, model)
-        }
-        Err(e) => VlmProviderInitReport::skipped(
-            "anthropic",
-            policy.docs.vlm.anthropic.model.clone(),
-            e.to_string(),
-        ),
-    }
+fn configure_anthropic(policy: &archon_policy::EffectivePolicy) -> Built {
+    let provider = build_anthropic_provider(policy)
+        .map_err(|e| skipped_for("anthropic", &policy.docs.vlm.anthropic.model, e))?;
+    let (id, model) = (provider.provider_id(), provider.model().to_string());
+    Ok(ready(id, model, provider))
 }
 
-fn configure_openai_compat(policy: &archon_policy::EffectivePolicy) -> VlmProviderInitReport {
-    let provider = match build_openai_compat_provider(policy) {
-        Ok(provider) => provider,
-        Err(e) => {
-            return VlmProviderInitReport::skipped(
-                "openai-compat",
-                policy.docs.vlm.openai_compat.model.clone(),
-                e.to_string(),
-            );
-        }
-    };
-    let provider_id = provider.provider_id();
-    let model = provider.model().to_string();
-    if let Err(e) = provider.health_check() {
-        tracing::warn!(
-            provider = provider_id,
-            model = %model,
-            endpoint = %provider.endpoint(),
-            error = %e,
-            "vlm provider health check failed; image descriptions will be skipped"
-        );
-        return VlmProviderInitReport::skipped(provider_id, model, e.to_string());
-    }
-    set_registered_provider(RegisteredVlmProvider::new(
-        VlmProviderMetadata::new(provider_id, model.clone(), 0.0),
-        Box::new(provider),
-    ));
-    VlmProviderInitReport::registered(provider_id, model)
+fn configure_openai_compat(policy: &archon_policy::EffectivePolicy) -> Built {
+    let provider = build_openai_compat_provider(policy)
+        .map_err(|e| skipped_for("openai-compat", &policy.docs.vlm.openai_compat.model, e))?;
+    let (id, model) = (provider.provider_id(), provider.model().to_string());
+    let health = provider.health_check();
+    health.map_err(|e| unhealthy(id, &model, Some(provider.endpoint()), e))?;
+    Ok(ready(id, model, provider))
+}
+
+fn ready(
+    id: &str,
+    model: String,
+    provider: impl VlmDescriptionProvider + 'static,
+) -> RegisteredVlmProvider {
+    RegisteredVlmProvider::new(VlmProviderMetadata::new(id, model, 0.0), Box::new(provider))
+}
+
+fn skipped_for(id: &str, model: &str, error: DocsError) -> VlmProviderInitReport {
+    VlmProviderInitReport::skipped(id, model, error.to_string())
+}
+
+/// [`skipped_for`] for a provider that was built and did not answer.
+fn unhealthy(
+    id: &str,
+    model: &str,
+    endpoint: Option<&str>,
+    error: DocsError,
+) -> VlmProviderInitReport {
+    tracing::warn!(
+        provider = id,
+        model = %model,
+        endpoint = endpoint,
+        error = %error,
+        "vlm provider health check failed; image descriptions will be skipped"
+    );
+    skipped_for(id, model, error)
 }
 
 fn build_anthropic_provider(

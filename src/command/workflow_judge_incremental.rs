@@ -286,11 +286,11 @@ pub(super) async fn judge(
         let Some(identity) = current_logic_identity(client) else {
             continue;
         };
-        if let Some(judgment) = load_entry(project, &key, &identity, &named_file_digest) {
-            if judgment.verdict == JudgeDecision::Accepted {
-                entry.judgment = judgment;
-                reused.insert(entry.id.clone());
-            }
+        if let Some(judgment) = load_entry(project, &key, &identity, &named_file_digest)
+            && judgment.verdict == JudgeDecision::Accepted
+        {
+            entry.judgment = judgment;
+            reused.insert(entry.id.clone());
         }
     }
     let mut subset = contract.clone();

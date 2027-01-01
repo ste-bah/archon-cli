@@ -90,7 +90,7 @@ impl RecordLanding {
                 "The task store is empty: land at least one task before replying",
             ));
         }
-        if !reply.as_object().is_some_and(|o| o.len() == 1)
+        if reply.as_object().is_none_or(|o| o.len() != 1)
             || reply.get("records_landed").and_then(Value::as_u64) != Some(landed as u64)
         {
             return Err(invalid(format!(

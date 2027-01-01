@@ -173,10 +173,10 @@ pub(super) async fn pre_implementation_findings_with_limits(
         )
         .to_string()
     });
-    if resume.persist {
-        if let Some(reason) = &host_unproven_reason {
-            eprintln!("{reason}; the freeze will probe these checks again on retry");
-        }
+    if resume.persist
+        && let Some(reason) = &host_unproven_reason
+    {
+        eprintln!("{reason}; the freeze will probe these checks again on retry");
     }
     let unproven = unproven.into_iter().map(|(id, (why, cause))| {
         let text = unproven_finding_text(&id, &why);

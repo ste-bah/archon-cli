@@ -12,22 +12,16 @@ use std::path::Path;
 use cozo::DbInstance;
 use tracing::info;
 
-use crate::chunking::{build_chunk_artifacts, chunk_with_page_anchors};
 use crate::errors::DocsError;
-use crate::hash::{sha256_hex, sha256_str};
-use crate::models::{
-    ArtifactRecord, DocumentStatus, OcrRun, OcrStatus, PageArtifact, ProcessingJob, SourceDocument,
-};
-use crate::ocr::local::LocalOcrProvider;
-use crate::ocr::provider::{self as ocr_provider, OcrProvider, OcrRequest};
-use crate::provenance::build_doc_lineage_edges;
+use crate::hash::sha256_hex;
+use crate::ingest_resume::Registration;
+use crate::models::{DocumentStatus, ProcessingJob, SourceDocument};
 use crate::schema::ensure_doc_schema;
 use crate::store;
 
-use crate::embed;
-pub use crate::ingest_directory::{IngestResult, ingest_directory, ingest_directory_with_policy};
-use crate::ingest_multimodal::{apply_vlm_description, store_image_embedding_if_supported};
-use crate::retrieval;
+pub use crate::ingest_directory::{
+    IngestResult, ingest_directory, ingest_directory_telling, ingest_directory_with_policy,
+};
 
 /// Result of a single-file ingest.
 #[derive(Clone, Debug)]
@@ -36,6 +30,8 @@ pub struct IngestFileResult {
     pub was_new: bool,
     pub ocr_skipped: bool,
     pub pipeline_failed: bool,
+    /// Why the document is Failed, on one line; `None` unless `pipeline_failed`.
+    pub failure: Option<String>,
     pub warnings: Vec<String>,
     pub image_embeddings_stored: usize,
     pub vlm_descriptions: usize,
@@ -52,6 +48,14 @@ pub struct IngestFileResult {
     pub pdf_coord: Option<&'static str>,
 }
 
+impl IngestFileResult {
+    /// For a document that failed: its source, its id and the reason, on one line.
+    pub fn failure_line(&self, source: &str) -> Option<String> {
+        let why = self.failure.as_deref()?;
+        Some(format!("{source}: {} is Failed: {why}", self.document_id))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PipelineOutcome {
     pub(crate) warnings: Vec<String>,
@@ -66,12 +70,29 @@ pub(crate) struct PipelineOutcome {
     /// Coordinate space the PDF's chunks landed in (`COORD_MARKER`/`COORD_NONE`); see
     /// `IngestFileResult::pdf_coord`.
     pub(crate) pdf_coord: Option<&'static str>,
+    /// True when a coordinate extractor (Marker, or the native sidecar for one document) failed
+    /// and the PDF fell back to text-only chunking (no bboxes). Drives the admissibility spatial
+    /// gate: a PDF in this state has chunks but zero spatial rows and must not be admitted
+    /// silently as Ingested. The field is named for the bboxes it lost, not for Marker, since the
+    /// native fallback sets it too.
+    pub(crate) pdf_bbox_fallback: bool,
 }
 
 #[path = "ingest_media_type.rs"]
 mod media_type;
-pub use media_type::{detect_media_type, is_supported_media_type};
+pub use media_type::{detect_media_type, is_supported_media_type, is_video_path};
 pub(crate) use media_type::{is_image_media_type, is_ocr_runnable};
+
+#[path = "ingest_pipeline.rs"]
+mod pipeline;
+pub(crate) use pipeline::run_ingest_pipeline_with_bytes;
+// The test modules below read these through `use super::*`; they were in scope
+// here while the pipeline lived in this file.
+#[cfg(test)]
+use crate::{
+    models::OcrStatus,
+    ocr::provider::{OcrProvider, OcrRequest},
+};
 
 /// page + provenance pipeline, update status to Ingested.
 pub async fn ingest_file(db: &DbInstance, path: &Path) -> Result<IngestFileResult, DocsError> {
@@ -95,6 +116,7 @@ pub async fn ingest_file_with_policy(
             media_type: media_type.to_string(),
         });
     }
+    crate::tool_path::check_variables(media_type)?;
 
     // Read and hash file content
     let content_bytes = fs::read(path).map_err(|e| DocsError::OcrFile {
@@ -119,27 +141,18 @@ pub async fn ingest_file_with_policy(
         status: DocumentStatus::Discovered,
     };
 
-    let mut claim_slot =
-        store::ClaimSlot::for_content(db, &content_hash).map_err(DocsError::storage)?;
-    let reservation =
-        store::reserve_doc_source_by_hash(db, &doc, &mut claim_slot).map_err(DocsError::storage)?;
-
-    let (document_id, claim) = match reservation {
-        store::HashReservation::Registered(claim) => (document_id, claim),
-        store::HashReservation::Resume(existing, claim) => {
-            crate::ingest_resume::resume_registration(db, &existing, &source_path)?;
-            (existing.document_id, claim)
-        }
-        store::HashReservation::Duplicate(existing) => {
-            info!(
-                path = %source_path,
-                hash = %content_hash,
-                existing = %existing.document_id,
-                "Skipping duplicate document"
-            );
-            return Ok(crate::ingest_resume::duplicate_result(existing.document_id));
-        }
-    };
+    let mut slots = crate::ingest_resume::ClaimSlots::for_content(db, &content_hash)?;
+    let (document_id, claim, retried_failed) =
+        match crate::ingest_resume::register(db, &doc, &mut slots)? {
+            Registration::Process {
+                document_id,
+                claim,
+                retried_failed,
+            } => (document_id, claim, retried_failed),
+            Registration::Duplicate(existing) => {
+                return Ok(crate::ingest_resume::duplicate_result(existing));
+            }
+        };
 
     // Create processing job
     let job = ProcessingJob {
@@ -155,7 +168,7 @@ pub async fn ingest_file_with_policy(
 
     // ── OCR → chunk → page → provenance pipeline ──────────────────
     let mut ocr_skipped = false;
-    let mut pipeline_failed = false;
+    let mut failure = None;
     let mut outcome = PipelineOutcome::default();
     if is_ocr_runnable(media_type) {
         // Transition to Ingesting before starting the pipeline
@@ -174,13 +187,19 @@ pub async fn ingest_file_with_policy(
         {
             Ok(pipeline_outcome) => {
                 outcome = pipeline_outcome;
-                store::finish_claimed_ingest(db, &document_id, &DocumentStatus::Ingested, claim)
+                failure = crate::ingest_resume::admit(db, &document_id, media_type, &mut outcome)?;
+                let status = if failure.is_some() {
+                    DocumentStatus::Failed
+                } else {
+                    DocumentStatus::Ingested
+                };
+                store::finish_claimed_ingest(db, &document_id, &status, claim)
                     .map_err(DocsError::storage)?;
             }
             // The claim is released, not completed: the next run resumes it.
             Err(e @ DocsError::StoreBusy(_)) => return Err(e),
             Err(e) => {
-                pipeline_failed = true;
+                failure = Some(crate::ingest_resume::one_line(&e.to_string()));
                 outcome.warnings.push(format!("OCR pipeline failed: {e}"));
                 store::finish_claimed_ingest(db, &document_id, &DocumentStatus::Failed, claim)
                     .map_err(DocsError::storage)?;
@@ -189,7 +208,13 @@ pub async fn ingest_file_with_policy(
                     error = %e,
                     "OCR pipeline failed; document set to Failed"
                 );
-                // Don't fail the ingest — document is registered, pipeline can be retried
+                // A fault of the run (a missing environment, an equations folder that is not
+                // there) would fail every document after this one: the document is Failed and the
+                // ingest stops with the error, which names the way out.
+                if e.stops_the_run() {
+                    return Err(e);
+                }
+                // Otherwise don't fail the ingest — document is registered, pipeline can be retried
             }
         }
     } else {
@@ -204,11 +229,16 @@ pub async fn ingest_file_with_policy(
             .map_err(DocsError::storage)?;
     }
 
+    if retried_failed {
+        let note = crate::ingest_resume::retried_note(&document_id);
+        outcome.warnings.insert(0, note);
+    }
     Ok(IngestFileResult {
         document_id,
         was_new: true,
         ocr_skipped,
-        pipeline_failed,
+        pipeline_failed: failure.is_some(),
+        failure,
         warnings: outcome.warnings,
         image_embeddings_stored: outcome.image_embeddings_stored,
         vlm_descriptions: outcome.vlm_descriptions,
@@ -222,218 +252,6 @@ pub async fn ingest_file_with_policy(
     })
 }
 
-/// Run the full OCR → page records → chunking → provenance pipeline
-/// for a single document. All inserts go through the Cozo `db`.
-pub(crate) async fn run_ingest_pipeline_with_bytes(
-    db: &DbInstance,
-    document_id: &str,
-    file_path: &str,
-    media_type: &str,
-    content_bytes: &[u8],
-    policy: &archon_policy::EffectivePolicy,
-) -> Result<PipelineOutcome, DocsError> {
-    let local_provider = LocalOcrProvider;
-    let configured_provider = ocr_provider::get_provider();
-    let provider: &dyn OcrProvider = configured_provider.as_deref().unwrap_or(&local_provider);
-    let ocr_run_id = format!("ocr-{}", uuid::Uuid::new_v4());
-    let mut outcome = PipelineOutcome::default();
-
-    // 1. Create OCR run (Running)
-    let ocr_run = OcrRun {
-        ocr_run_id: ocr_run_id.clone(),
-        document_id: document_id.to_string(),
-        provider: provider.name().to_string(),
-        mode: media_type.to_string(),
-        status: OcrStatus::Running,
-        started_at: chrono::Utc::now().to_rfc3339(),
-        completed_at: None,
-        duration_ms: None,
-    };
-    store::insert_ocr_run(db, &ocr_run).map_err(DocsError::storage)?;
-
-    if media_type == "application/pdf" {
-        return crate::ingest_pdf::run_pdf_ingest_pipeline(
-            db,
-            document_id,
-            file_path,
-            &ocr_run_id,
-            policy,
-        )
-        .await;
-    }
-
-    // 2. Extract text. Spreadsheets render natively (calamine → Markdown
-    // tables, one page per sheet) and then reuse the text pipeline below;
-    // everything else goes through the OCR provider.
-    let mut image_ocr_failed = false;
-    let extract_result = if media_type::is_spreadsheet_media_type(media_type) {
-        match crate::ingest_spreadsheet::extract_spreadsheet(media_type, content_bytes) {
-            Ok(result) => result,
-            Err(e) => {
-                let _ = store::update_ocr_run_completion(
-                    db,
-                    &ocr_run_id,
-                    &OcrStatus::Failed,
-                    &chrono::Utc::now().to_rfc3339(),
-                    0,
-                );
-                return Err(e);
-            }
-        }
-    } else {
-        let request = OcrRequest {
-            file_path: file_path.to_string(),
-            document_id: document_id.to_string(),
-            ocr_run_id: ocr_run_id.clone(),
-            page_range: None,
-            language_hint: None,
-        };
-
-        match provider.extract(request).await {
-            Ok(result) => result,
-            Err(e) => {
-                // Mark OCR run as Failed
-                let _ = store::update_ocr_run_completion(
-                    db,
-                    &ocr_run_id,
-                    &OcrStatus::Failed,
-                    &chrono::Utc::now().to_rfc3339(),
-                    0,
-                );
-                // For IMAGES, OCR is best-effort — the CLIP visual embedding is the primary
-                // value (e.g. game frames carry little/no text), so a failed OCR must NOT abort
-                // the document. Proceed with empty text + a single page so the image still gets
-                // embedded and stored. For all other media, propagate the failure.
-                if is_image_media_type(media_type) {
-                    image_ocr_failed = true;
-                    outcome.warnings.push(format!(
-                        "image OCR failed (continuing to image embedding): {e}"
-                    ));
-                    crate::ocr::provider::OcrExtractResult {
-                        full_text: String::new(),
-                        page_count: 1,
-                        page_offsets: vec![crate::models::PageOffset {
-                            page: 1,
-                            char_start: 0,
-                            char_end: 0,
-                        }],
-                        processing_duration_ms: 0,
-                    }
-                } else {
-                    return Err(e);
-                }
-            }
-        }
-    };
-
-    // Update OCR run to Completed — UNLESS image OCR failed above. In that case the run is
-    // already (correctly) recorded as Failed; the document still proceeds to image embedding,
-    // but the OCR run's provenance status must not be relabeled Completed.
-    if !image_ocr_failed {
-        let completed_at = chrono::Utc::now().to_rfc3339();
-        store::update_ocr_run_completion(
-            db,
-            &ocr_run_id,
-            &OcrStatus::Completed,
-            &completed_at,
-            extract_result.processing_duration_ms,
-        )
-        .map_err(DocsError::storage)?;
-    }
-
-    let full_text = extract_result.full_text;
-    let page_offsets = extract_result.page_offsets;
-
-    // 3. Create page records from page_offsets
-    let mut page_ids: Vec<String> = Vec::new();
-    for po in &page_offsets {
-        let page_id = format!("page-{}-{}", document_id, po.page);
-        let page_text = &full_text[po.char_start..po.char_end];
-        let page = PageArtifact {
-            page_id: page_id.clone(),
-            document_id: document_id.to_string(),
-            page_number: po.page,
-            text_hash: Some(sha256_str(page_text)),
-            image_hash: if is_image_media_type(media_type) {
-                Some(sha256_hex(content_bytes))
-            } else {
-                None
-            },
-            width: None,
-            height: None,
-            provenance_record_id: String::new(),
-        };
-        store::insert_page(db, &page).map_err(DocsError::storage)?;
-        page_ids.push(page_id);
-    }
-
-    // 4. Create OCR-result artifact for provenance chain
-    let ocr_artifact_id = format!("ocr-result-{}", ocr_run_id);
-    let ocr_artifact = ArtifactRecord {
-        artifact_id: ocr_artifact_id.clone(),
-        document_id: document_id.to_string(),
-        artifact_type: "ocr_text".to_string(),
-        content_hash: sha256_str(&full_text),
-        created_at: chrono::Utc::now().to_rfc3339(),
-        provenance_record_id: String::new(),
-    };
-    store::insert_artifact(db, &ocr_artifact).map_err(DocsError::storage)?;
-
-    // 5. Chunk text with page anchors
-    let page_chunks = chunk_with_page_anchors(&full_text, &page_offsets);
-
-    // 6. Build chunk artifacts keyed to the OCR-result artifact
-    let chunk_artifacts = build_chunk_artifacts(document_id, &ocr_artifact_id, &page_chunks);
-    for chunk in &chunk_artifacts {
-        store::insert_chunk(db, chunk).map_err(DocsError::storage)?;
-    }
-
-    // 7. Build and store provenance edges (chunk→page, artifact→document)
-    let edges = build_doc_lineage_edges(document_id, &ocr_artifact_id, &chunk_artifacts, &page_ids);
-    for edge in &edges {
-        store::insert_provenance_edge(db, edge).map_err(DocsError::storage)?;
-    }
-
-    if is_image_media_type(media_type) {
-        apply_vlm_description(
-            db,
-            document_id,
-            content_bytes,
-            policy,
-            &page_ids,
-            &mut outcome,
-        )
-        .await?;
-    }
-
-    // 8. Eager indexing: embed and store vectors if a provider is configured.
-    if let Some(_provider) = embed::get_provider() {
-        for chunk in &chunk_artifacts {
-            if let Err(e) = retrieval::index_chunk(db, chunk) {
-                tracing::warn!(
-                    chunk_id = %chunk.chunk_id,
-                    error = %e,
-                    "failed to index chunk during ingest"
-                );
-            }
-        }
-    } else {
-        tracing::info!("no embedding provider configured; skipping eager indexing during ingest");
-    }
-
-    if is_image_media_type(media_type) {
-        store_image_embedding_if_supported(
-            db,
-            &page_ids,
-            content_bytes,
-            outcome.vlm_descriptions > 0,
-            &mut outcome,
-        );
-    }
-
-    Ok(outcome)
-}
-
 #[cfg(test)]
 #[path = "ingest_embedding_tests.rs"]
 mod embedding_tests;
@@ -444,6 +262,9 @@ mod multimodal_tests;
 #[path = "ingest_pdf_ingest_tests.rs"]
 mod pdf_ingest_tests;
 #[cfg(test)]
+#[path = "ingest_pdf_native_tests.rs"]
+mod pdf_native_ingest_tests;
+#[cfg(test)]
 #[path = "ingest_spreadsheet_tests.rs"]
 mod spreadsheet_tests;
 #[cfg(test)]
@@ -451,4 +272,4 @@ mod spreadsheet_tests;
 mod test_support;
 #[cfg(test)]
 #[path = "ingest_tests.rs"]
-mod tests;
+pub(crate) mod tests;

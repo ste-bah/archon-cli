@@ -1,9 +1,12 @@
 //! Document and processing status queries.
 
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use cozo::DbInstance;
 
 use crate::models::{DocumentStatus, ProcessingJob};
+use crate::pdf_engine::PdfEngine;
 use crate::store;
 
 /// Summary status for all documents in the system.
@@ -25,6 +28,8 @@ pub struct DocStatusSummary {
     pub pdf_image_vlm_descriptions: usize,
     pub pdf_image_vlm_failures: usize,
     pub pdf_pages_rendered: usize,
+    /// How many PDFs each engine read.
+    pub pdf_engines: BTreeMap<PdfEngine, usize>,
 }
 
 /// Get a summary of all document state.
@@ -48,6 +53,7 @@ pub fn get_status_summary(db: &DbInstance) -> Result<DocStatusSummary> {
 
     summary.total_chunks = store::count_chunks(db)?;
     summary.total_pages = count_pages(db)?;
+    summary.pdf_engines = crate::pdf_engine::count(db, &sources)?;
     for metrics in store::list_pdf_metrics(db)? {
         summary.pdf_embedded_images_extracted += metrics.embedded_images_extracted as usize;
         summary.pdf_embedded_images_skipped_filter +=

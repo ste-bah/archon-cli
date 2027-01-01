@@ -87,6 +87,10 @@ pub mod metrics;
 pub mod otlp;
 pub mod redaction;
 pub mod secret_values;
+// The file is frozen byte-for-byte (archon-llm `c0_redactor_is_frozen_86fbab995` compares it
+// with tests/frozen_86fbab995/shared_redactor.rs), so its two one-literal `concat!` regexes
+// cannot be edited for clippy.
+#[allow(clippy::useless_concat)]
 pub mod shared_redactor;
 pub mod task_registry;
 pub mod tracing;

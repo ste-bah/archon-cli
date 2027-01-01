@@ -58,23 +58,22 @@ pub fn lex(text: &str) -> (Vec<Vec<String>>, Vec<(usize, String)>) {
     (commands, bodies)
 }
 
-pub(crate) fn lex_with_quotes(
-    text: &str,
-) -> (
+/// Commands, heredoc bodies, quoted words, and the quoted spans of `lex_with_quotes`.
+pub(crate) type QuotedLex = (
     Vec<Vec<String>>,
     Vec<(usize, String)>,
     std::collections::BTreeSet<String>,
     std::collections::BTreeSet<(usize, usize)>,
-) {
+);
+
+pub(crate) fn lex_with_quotes(text: &str) -> QuotedLex {
     let mut quoted = std::collections::BTreeSet::new();
     let mut unquoted = std::collections::BTreeSet::new();
     let (mut commands, mut bodies) = (vec![Vec::new()], Vec::new());
-    let (mut word, mut quote, mut escaped, mut pending_tags): (
-        String,
-        Option<char>,
-        bool,
-        Vec<(String, bool, usize)>,
-    ) = (String::new(), None, false, Vec::new());
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut pending_tags: Vec<(String, bool, usize)> = Vec::new();
     let mut lines = text.lines();
     let mut scopes = Vec::new();
     let mut quoted_word = false;

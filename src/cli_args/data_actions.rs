@@ -35,6 +35,13 @@ pub enum KbAction {
         /// Knowledge-base name to attach the ingested source to
         #[arg(long, alias = "domain")]
         kb: Option<String>,
+        /// Store the chunks only: no index, no completion audit, no vector-compact and no
+        /// layers (they need the index); run `docs index` later
+        #[arg(long)]
+        defer_index: bool,
+        /// Index, audit and compact, but build no paragraph, block-size or element layers
+        #[arg(long)]
+        defer_layers: bool,
     },
     /// List all nodes in the knowledge base
     List {
@@ -106,9 +113,13 @@ pub enum KbAction {
         /// Knowledge-base name to reprocess
         #[arg(long, alias = "domain")]
         kb: String,
-        /// Do not run semantic indexing after reprocess; run `docs index` later
+        /// Do not run semantic indexing after reprocess, nor the layers that need it; run
+        /// `docs index` later
         #[arg(long)]
         defer_index: bool,
+        /// Index, audit and compact, but build no paragraph, block-size or element layers
+        #[arg(long)]
+        defer_layers: bool,
     },
     /// List every knowledge base in the store with its document count
     ///
@@ -185,6 +196,9 @@ pub enum DocsAction {
     },
     /// Show Cozo/RocksDB/Rust-HNSW vector backend status
     VectorStatus,
+    /// Remove raw vectors whose chunk id no longer exists in doc_chunks (orphans left when
+    /// an older archon chunked a document again); prints what it would remove unless --yes is given
+    VectorPrune(DocsVectorPruneArgs),
     /// Migrate existing Cozo vectors into the RocksDB raw-vector store
     VectorMigrate(DocsVectorMigrateArgs),
     /// Build a Rust-HNSW snapshot from RocksDB raw vectors
@@ -195,6 +209,10 @@ pub enum DocsAction {
     VerifyQuote(DocsVerifyQuoteArgs),
     /// Verify chunk-integrity (chunks_root) for one document or all documents
     VerifyIntegrity(DocsVerifyIntegrityArgs),
+    /// Report what the native PDF route needs (poppler, the Python interpreter, the sidecar
+    /// script, and the Python packages when the policy turns on the hybrid engine), each as found
+    /// or missing; fails naming the install step
+    Doctor,
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -256,3 +274,7 @@ pub use agent::*;
 #[path = "data_actions_args.rs"]
 pub(super) mod data_actions_args;
 pub use data_actions_args::*;
+
+#[path = "data_actions_corpus_index.rs"]
+mod corpus_index;
+pub use corpus_index::*;

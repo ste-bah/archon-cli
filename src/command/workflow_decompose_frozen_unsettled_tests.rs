@@ -50,7 +50,7 @@ async fn verify_frozen_unsettled_publish_pauses_through_real_parent() {
                 context, store.run_dir(&run.id), std::sync::Arc::new(InterruptedProcess { local: LocalProcess(f.project.clone()), journal, bytes, log: log.clone() }),
             );
             let result = executor.execute(
-                HostCommandRequest::new(&format!("verify-frozen-{stage}"), None).unwrap(),
+                HostCommandRequest::new(format!("verify-frozen-{stage}"), None).unwrap(),
                 Some(run.generation),
             ).await;
             assert!(matches!(&result, Err(archon_workflow::WorkflowError::ControlPaused(text)) if text.contains("state: committed") && text.contains("Operator remedy")), "{stage}: {result:?}");

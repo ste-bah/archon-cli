@@ -83,6 +83,14 @@ pub(crate) const ENGINE_LOADED: &[&str] = &[
     // engine writes and reads both, so no landing may.
     "topology",
     "topology.db",
+    // The two-up seed map (`archon_docs::two_up::seed_map_path`): the ingest
+    // path reads it to decide which physical sheets to drop from the citable
+    // range, so a landing that overwrote it would silently change which pages
+    // every later ingest cites.
+    "two-up-first-pages.json",
+    // The native PDF sidecar's venv (`archon_docs` `pdf_native_env::venv_python`): ingest runs
+    // its interpreter, so a landing that wrote there would change the code every ingest executes.
+    "venv-native",
     "video-artifacts",
     "web",
     "workflow-templates",

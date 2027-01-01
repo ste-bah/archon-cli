@@ -58,10 +58,10 @@ pub(crate) fn site_path_refusals(
 ) -> Result<std::collections::BTreeMap<String, String>> {
     let mut refusals = std::collections::BTreeMap::<String, String>::new();
     for finding in preflight::rooted_policy_findings(contract, project_root, tasks_root)? {
-        if !finding
+        if finding
             .identity
             .as_ref()
-            .is_some_and(|identity| identity.code == "unavailable_site_path")
+            .is_none_or(|identity| identity.code != "unavailable_site_path")
         {
             continue;
         }

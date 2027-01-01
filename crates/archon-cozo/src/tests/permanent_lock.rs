@@ -38,8 +38,7 @@ fn permanent_error(calls: &AtomicUsize, context: &str) -> Result<()> {
         let mut lock = fd_lock::RwLock::new(file);
         Err(lock
             .try_write()
-            .err()
-            .expect("flock on an unlockable descriptor fails")
+            .expect_err("flock on an unlockable descriptor fails")
             .into())
     }
 }

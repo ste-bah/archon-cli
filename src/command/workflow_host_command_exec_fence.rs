@@ -21,7 +21,7 @@ impl FixedHostCommandExecutor {
             })
         }) {
             return Err(crate::command::workflow_host_fault::workflow(
-                groups.err().expect("checked group read error"),
+                groups.expect_err("checked group read error"),
                 format!(
                     "host group record directory {} is obstructed; restore this directory before retrying",
                     self.run_root

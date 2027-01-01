@@ -2,7 +2,8 @@
 # install-system-deps.sh — POSIX-compatible system-package installer for archon-cli.
 #
 # Detects the host OS and installs build deps, poppler PDF utilities
-# (`pdftotext`, `pdfimages`, `pdftoppm`), Tesseract OCR, video ingest
+# (`pdftotext`, `pdfimages`, `pdftoppm`) and Python 3 (the default PDF text
+# engine runs on its standard library), Tesseract OCR, video ingest
 # helpers (`ffmpeg`, `ffprobe`, `yt-dlp`, and `whisper-cli` where packaged),
 # and optional Docker/OpenShell sandbox runtime dependencies.
 #
@@ -26,10 +27,27 @@
 #   sudo scripts/install-system-deps.sh --with-trading-tools
 #   sudo scripts/install-system-deps.sh --with-ocr
 #   sudo scripts/install-system-deps.sh --with-java   # JDK, Gradle, Maven
+#   sudo scripts/install-system-deps.sh --with-pdf-native  # optional PDF engine, AGPL-3.0 packages (see below)
+#   scripts/install-system-deps.sh --check --with-pdf-native  # also fail on a missing venv
 #   scripts/install-system-deps.sh --with-openshell --setup-openshell-gateway
 #
 # OpenShell extras follow NVIDIA's current support matrix: Debian/Ubuntu Linux
 # x86_64/aarch64, WSL2 Debian/Ubuntu x86_64, and macOS Apple Silicon.
+#
+# --with-pdf-native is for the optional `hybrid` engine of the native PDF
+# sidecar, which finds more tables, and figures and font sizes. It creates the
+# venv ~/.archon/venv-native in your home folder (under sudo, the caller's),
+# one for every workspace; ARCHON_PDF_NATIVE_VENV names another directory. It
+# installs PyMuPDF, pymupdf-layout, pymupdf4llm and
+# onnxruntime into it from PyPI. LICENCE: PyMuPDF, pymupdf-layout and
+# pymupdf4llm are AGPL-3.0 (or commercial, from their maker); you install
+# them, archon does not ship them, and nothing installs them without this
+# option. Then set pdf_native_engine = "hybrid" under [policy.docs.pdf].
+# archon finds that venv by itself, after pdf_native_python in your own policy
+# and ARCHON_PDF_NATIVE_PYTHON. A venv in the .archon of a project folder is
+# not used. The default engine, `tsv`, needs none of this.
+# Plain --check reports the venv; --check --with-pdf-native also fails (exit 2)
+# when it or a package is missing.
 #
 # Exit codes:
 #   0   success (or all deps already present in --check mode)
@@ -60,6 +78,7 @@ WITH_TRADING_TOOLS=false
 WITH_OCR=false
 WITH_JAVA=false
 WITH_RUST=true
+WITH_PDF_NATIVE=false
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -71,6 +90,7 @@ while [ $# -gt 0 ]; do
         --with-trading-tools)       WITH_TRADING_TOOLS=true ;;
         --with-ocr)                 WITH_OCR=true ;;
         --with-java)                WITH_JAVA=true ;;
+        --with-pdf-native)          WITH_PDF_NATIVE=true ;;
         --setup-openshell-gateway|--start-openshell-gateway)
             WITH_OPENSHELL=true
             SETUP_OPENSHELL_GATEWAY=true
@@ -134,6 +154,14 @@ RUST_HOME="$HOME"
 if [ "$(id -u 2>/dev/null || echo 1)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
     RUST_USER="$SUDO_USER"
     RUST_HOME=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
+    if [ -z "$RUST_HOME" ]; then
+        # macOS has no getent; the shell knows the home of a user by `~name`.
+        case "$SUDO_USER" in
+            *[!A-Za-z0-9._-]*) ;;
+            *) RUST_HOME=$(eval "echo ~$SUDO_USER") ;;
+        esac
+        case "$RUST_HOME" in /*) ;; *) RUST_HOME="" ;; esac
+    fi
     [ -n "$RUST_HOME" ] || RUST_HOME="/home/$SUDO_USER"
 fi
 
@@ -181,7 +209,7 @@ case "$DISTRO_ID" in
         PKG_UPDATE_CMD="apt-get update"
         PKG_INSTALL_CMD="apt-get install -y"
         PKG_BUILD="build-essential pkg-config libssl-dev git curl libclang-dev perl cmake libasound2-dev"
-        PKG_PDF="poppler-utils"
+        PKG_PDF="poppler-utils python3"
         PKG_OCR="tesseract-ocr"
         PKG_VIDEO="ffmpeg yt-dlp"
         PKG_DOCKER="docker.io"
@@ -198,7 +226,7 @@ case "$DISTRO_ID" in
         PKG_UPDATE_CMD=""   # dnf install handles refresh on demand
         PKG_INSTALL_CMD="dnf install -y"
         PKG_BUILD="gcc pkg-config openssl-devel git clang perl make cmake alsa-lib-devel"
-        PKG_PDF="poppler-utils"
+        PKG_PDF="poppler-utils python3"
         PKG_OCR="tesseract"
         PKG_VIDEO="ffmpeg-free yt-dlp"
         PKG_DOCKER="moby-engine docker-cli"
@@ -225,7 +253,7 @@ case "$DISTRO_ID" in
         PKG_UPDATE_CMD=""   # dnf install handles refresh on demand
         PKG_INSTALL_CMD="dnf install -y"
         PKG_BUILD="gcc pkgconf-pkg-config openssl-devel git tar xz clang perl make cmake alsa-lib-devel"
-        PKG_PDF="poppler-utils"
+        PKG_PDF="poppler-utils python3"
         PKG_OCR=""          # not packaged on AL2023 — see TESSERACT_UNPACKAGED
         PKG_VIDEO=""        # ffmpeg/yt-dlp via install_amzn_extras
         TESSERACT_UNPACKAGED=true
@@ -242,7 +270,7 @@ case "$DISTRO_ID" in
         PKG_UPDATE_CMD="pacman -Sy"
         PKG_INSTALL_CMD="pacman -S --needed --noconfirm"
         PKG_BUILD="base-devel openssl pkg-config git curl clang perl cmake alsa-lib"
-        PKG_PDF="poppler"
+        PKG_PDF="poppler python"
         PKG_OCR="tesseract"
         PKG_VIDEO="ffmpeg yt-dlp whisper.cpp"
         CHECK_WHISPER_CLI=true
@@ -264,7 +292,7 @@ case "$DISTRO_ID" in
         PKG_UPDATE_CMD="zypper refresh"
         PKG_INSTALL_CMD="zypper install -y"
         PKG_BUILD="gcc pkg-config libopenssl-devel git curl clang-devel perl make cmake alsa-devel"
-        PKG_PDF="poppler-tools"
+        PKG_PDF="poppler-tools python3"
         PKG_OCR="tesseract-ocr"
         PKG_VIDEO="ffmpeg yt-dlp"
         PKG_DOCKER="docker"
@@ -281,7 +309,7 @@ case "$DISTRO_ID" in
         PKG_UPDATE_CMD=""   # apk add --no-cache pulls fresh index per call
         PKG_INSTALL_CMD="apk add --no-cache"
         PKG_BUILD="build-base openssl-dev pkgconfig git curl clang perl make cmake alsa-lib-dev"
-        PKG_PDF="poppler-utils"
+        PKG_PDF="poppler-utils python3"
         PKG_OCR="tesseract-ocr"
         PKG_VIDEO="ffmpeg yt-dlp"
         PKG_DOCKER="docker"
@@ -297,7 +325,7 @@ case "$DISTRO_ID" in
         # Build deps come from Xcode Command Line Tools — installed separately
         # via `xcode-select --install` (no Homebrew formula).
         PKG_BUILD=""
-        PKG_PDF="poppler"
+        PKG_PDF="poppler python"
         PKG_OCR="tesseract"
         PKG_VIDEO="ffmpeg yt-dlp whisper-cpp"
         CHECK_WHISPER_CLI=true
@@ -318,7 +346,7 @@ case "$DISTRO_ID" in
         echo "  Supported: ubuntu/debian/wsl2, fedora/rhel/rocky/centos/almalinux, amazon-linux-2023, arch/manjaro, opensuse/sles, alpine, macos" >&2
         echo "  Install manually:" >&2
         echo "    Build deps:        gcc/clang, pkg-config, openssl headers, git" >&2
-        echo "    PDF utilities:     pdftotext + pdfimages + pdftoppm (poppler-utils)" >&2
+        echo "    PDF utilities:     pdftotext + pdfimages + pdftoppm (poppler-utils), python3" >&2
         echo "    Image OCR:         tesseract-ocr" >&2
         echo "    Video ingest:      ffmpeg + ffprobe, yt-dlp, whisper.cpp/whisper-cli" >&2
         echo "    Sandbox extras:    docker CLI/engine and openshell CLI (optional)" >&2
@@ -356,6 +384,50 @@ if [ "$WITH_OPENSHELL" = true ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# The native PDF sidecar's venv (--with-pdf-native). The modules are the ones
+# the sidecar's `hybrid` engine looks up (ENGINE_MODULES in
+# scripts/archon_pdf_native/mupdf_layout.py); the pip names are for the messages. What
+# is installed, and in which version, is in scripts/pdf-native-requirements.txt.
+# ---------------------------------------------------------------------------
+PDF_NATIVE_VENV="${ARCHON_PDF_NATIVE_VENV:-$RUST_HOME/.archon/venv-native}"
+PDF_NATIVE_PY="$PDF_NATIVE_VENV/bin/python"
+PDF_NATIVE_PIP="pymupdf pymupdf-layout pymupdf4llm onnxruntime"
+
+# The place of the venv in earlier versions: the folder the script was started
+# in. Nothing runs it; the note says where the packages belong now.
+note_workspace_venv() {
+    _old="$PWD/.archon/venv-native"
+    if [ -x "$_old/bin/python" ] && [ "$_old" != "$PDF_NATIVE_VENV" ]; then
+        echo "install-system-deps.sh: note — $_old is not used: archon runs no program of a project" \
+            "folder. The venv for every workspace is $PDF_NATIVE_VENV; to create it: $0" \
+            "--with-pdf-native. If the old one is yours, you can delete it after that." >&2
+    fi
+}
+
+# Prints the pip names of the packages the venv's interpreter cannot import
+# (all of them when the interpreter is not there); prints nothing when all are.
+pdf_native_missing() {
+    if [ ! -x "$PDF_NATIVE_PY" ]; then
+        echo "$PDF_NATIVE_PIP"
+        return 0
+    fi
+    "$PDF_NATIVE_PY" - <<'PYEOF' || echo "$PDF_NATIVE_PIP"
+from importlib.util import find_spec
+names = {"pymupdf": "pymupdf", "pymupdf.layout": "pymupdf-layout",
+         "pymupdf4llm": "pymupdf4llm", "onnxruntime": "onnxruntime"}
+missing = []
+for module, pip_name in names.items():
+    try:
+        found = find_spec(module) is not None
+    except (ImportError, ValueError):
+        found = False
+    if not found:
+        missing.append(pip_name)
+print(" ".join(missing))
+PYEOF
+}
+
+# ---------------------------------------------------------------------------
 # --check: verify presence of binaries, exit 2 if any missing
 # ---------------------------------------------------------------------------
 if [ "$CHECK_ONLY" = true ]; then
@@ -364,7 +436,8 @@ if [ "$CHECK_ONLY" = true ]; then
     #   pdftotext  — text-layer extraction
     #   pdfimages  — embedded image extraction
     #   pdftoppm   — page-render fallback for scanned PDFs
-    CHECK_BINS="gcc cc pkg-config git pdftotext pdfimages pdftoppm ffmpeg ffprobe yt-dlp"
+    # and python3, which runs the default PDF text engine.
+    CHECK_BINS="gcc cc pkg-config git pdftotext pdfimages pdftoppm python3 ffmpeg ffprobe yt-dlp"
     if [ "$TESSERACT_UNPACKAGED" = false ]; then
         CHECK_BINS="$CHECK_BINS tesseract"
     elif ! command -v tesseract >/dev/null 2>&1; then
@@ -388,7 +461,7 @@ if [ "$CHECK_ONLY" = true ]; then
         MISSING="$MISSING openshell-gateway"
     fi
     if [ "$WITH_TRADING_TOOLS" = true ]; then
-        for bin in node npm python3; do
+        for bin in node npm; do
             if ! command -v "$bin" >/dev/null 2>&1; then
                 MISSING="$MISSING $bin"
             fi
@@ -406,6 +479,19 @@ if [ "$CHECK_ONLY" = true ]; then
     if [ "$WITH_RUST" = true ] && ! have_cargo; then
         MISSING="$MISSING cargo"
     fi
+    note_workspace_venv
+    PDF_NATIVE_MISSING=$(pdf_native_missing)
+    if [ -z "$PDF_NATIVE_MISSING" ]; then
+        echo "install-system-deps.sh: pdf-native venv ok: $PDF_NATIVE_VENV ($PDF_NATIVE_PIP)"
+    elif [ "$WITH_PDF_NATIVE" = true ]; then
+        for pkg in $PDF_NATIVE_MISSING; do
+            MISSING="$MISSING pdf-native:$pkg"
+        done
+    else
+        echo "install-system-deps.sh: note — the pdf-native venv at $PDF_NATIVE_VENV lacks:" \
+            "$PDF_NATIVE_MISSING; only the optional PDF engine, pdf_native_engine = \"hybrid\"," \
+            "needs them (packages under the AGPL-3.0). To install them: $0 --with-pdf-native" >&2
+    fi
     # gcc OR cc satisfies the C compiler requirement
     if ! command -v gcc >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
         :  # already in MISSING
@@ -422,12 +508,14 @@ if [ "$CHECK_ONLY" = true ]; then
             [ "$PKG_MGR" = "brew" ] && echo "  Run: $0 --with-docker" >&2 || echo "  Run: sudo $0 --with-docker" >&2
         elif [ "$WITH_JAVA" = true ]; then
             [ "$PKG_MGR" = "brew" ] && echo "  Run: $0 --with-java" >&2 || echo "  Run: sudo $0 --with-java" >&2
+        elif [ "$WITH_PDF_NATIVE" = true ]; then
+            [ "$PKG_MGR" = "brew" ] && echo "  Run: $0 --with-pdf-native" >&2 || echo "  Run: sudo $0 --with-pdf-native" >&2
         else
             [ "$PKG_MGR" = "brew" ] && echo "  Run: $0" >&2 || echo "  Run: sudo $0" >&2
         fi
         exit 2
     fi
-    PRESENT="gcc/cc, pkg-config, git, pdftotext, pdfimages, pdftoppm, tesseract, ffmpeg, ffprobe, yt-dlp"
+    PRESENT="gcc/cc, pkg-config, git, pdftotext, pdfimages, pdftoppm, python3, tesseract, ffmpeg, ffprobe, yt-dlp"
     if [ "$CHECK_WHISPER_CLI" = true ]; then
         PRESENT="$PRESENT, whisper-cli"
     fi
@@ -441,7 +529,7 @@ if [ "$CHECK_ONLY" = true ]; then
         PRESENT="$PRESENT, openshell-gateway"
     fi
     if [ "$WITH_TRADING_TOOLS" = true ]; then
-        PRESENT="$PRESENT, node, npm, python3"
+        PRESENT="$PRESENT, node, npm"
     fi
     if [ "$WITH_JAVA" = true ]; then
         PRESENT="$PRESENT, java, javac, mvn, gradle"
@@ -527,6 +615,11 @@ fi
 if [ "$WITH_JAVA" = true ]; then
     ALL_PKGS="$ALL_PKGS $PKG_JAVA $(resolve_jdk_package)"
 fi
+if [ "$WITH_PDF_NATIVE" = true ]; then
+    # The Python (and its venv module) of the trading-tools set, without node.
+    PKG_PDF_NATIVE=$(echo "$PKG_TRADING_TOOLS" | tr ' ' '\n' | grep -v -e '^nodejs$' -e '^npm$' -e '^node$' | tr '\n' ' ')
+    ALL_PKGS="$ALL_PKGS $PKG_PDF_NATIVE"
+fi
 # Trim leading space if PKG_BUILD was empty (macOS case)
 ALL_PKGS=$(echo "$ALL_PKGS" | sed 's/^ *//')
 
@@ -601,8 +694,9 @@ run() {
         echo "[dry-run] $*"
     else
         echo "+ $*"
-        # shellcheck disable=SC2086
-        $@
+        # A home folder may have a space in its name. The package lists are
+        # taken apart by their callers.
+        "$@"
     fi
 }
 
@@ -689,6 +783,55 @@ install_marker_venv() {
     if [ -n "$RUST_USER" ] && [ "$DRY_RUN" = false ]; then
         # Created under sudo, but owned by the person who will run archon.
         run chown -R "$RUST_USER" "$MARKER_VENV"
+    fi
+}
+
+# The outermost directory on the venv's path that does not exist yet, or the
+# venv itself when it is already there. `python3 -m venv` creates the venv and
+# every missing parent (in a fresh home folder, `.archon/` too), so under sudo
+# this whole tree goes back to the invoking user, not just the venv.
+pdf_native_owned_root() {
+    _dir="$PDF_NATIVE_VENV"
+    _root="$_dir"
+    while [ ! -e "$_dir" ]; do
+        _root="$_dir"
+        _parent=$(dirname "$_dir")
+        [ "$_parent" = "$_dir" ] && break
+        _dir="$_parent"
+    done
+    echo "$_root"
+}
+
+install_pdf_native_venv() {
+    if [ "$WITH_PDF_NATIVE" != true ]; then
+        return 0
+    fi
+    note_workspace_venv
+    # Read before the venv is created; afterwards every directory exists.
+    PDF_NATIVE_OWNED_ROOT=$(pdf_native_owned_root)
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "install-system-deps.sh: python3 not found; cannot create the pdf-native venv at $PDF_NATIVE_VENV" >&2
+        exit 2
+    fi
+    if [ -x "$PDF_NATIVE_PY" ]; then
+        echo "install-system-deps.sh: pdf-native venv already present at $PDF_NATIVE_VENV"
+    elif ! run python3 -m venv "$PDF_NATIVE_VENV"; then
+        echo "install-system-deps.sh: could not create $PDF_NATIVE_VENV" >&2
+        echo "  On Debian/Ubuntu install the venv module first: sudo apt-get install -y python3-venv" >&2
+        exit 2
+    fi
+    echo "install-system-deps.sh: PyMuPDF, pymupdf-layout and pymupdf4llm are AGPL-3.0 (or commercial);"
+    echo "  you install them from PyPI into $PDF_NATIVE_VENV, archon does not vendor them."
+    run "$PDF_NATIVE_PY" -m pip install --upgrade pip
+    run "$PDF_NATIVE_PY" -m pip install -r "$SCRIPT_DIR/pdf-native-requirements.txt"
+
+    if [ -n "$RUST_USER" ]; then
+        # Created under sudo, but owned by the person who will run archon:
+        # the venv and every directory created for it (`.archon/` in a fresh
+        # home folder). --dry-run prints the target.
+        run chown -R "$RUST_USER" "$PDF_NATIVE_OWNED_ROOT"
+    elif [ "$DRY_RUN" = true ]; then
+        echo "[dry-run] not under sudo: $PDF_NATIVE_OWNED_ROOT is created by, and owned by, $(id -un 2>/dev/null || echo the invoking user)"
     fi
 }
 
@@ -899,7 +1042,7 @@ install_amzn_extras() {
     fi
 
     echo "install-system-deps.sh: note — tesseract is not packaged on Amazon Linux 2023."
-    echo "  For image OCR use the RapidOCR fallback: python3 -m pip install rapidocr opencv-python"
+    echo "  For image OCR use the RapidOCR fallback: re-run this script with --with-ocr"
 }
 
 . "$SCRIPT_DIR/lib/openshell-setup.sh"
@@ -927,6 +1070,7 @@ install_java_macos
 install_gradle
 install_rustup
 install_marker_venv
+install_pdf_native_venv
 
 ensure_quiet_login_shell "$HOME/.bash_profile"
 ensure_quiet_login_shell "$HOME/.bashrc"
@@ -942,9 +1086,9 @@ setup_openshell_gateway
 if [ "$DRY_RUN" = false ]; then
     echo
     echo "install-system-deps.sh: verifying installs..."
-    VERIFY_BINS="pdftotext pdfimages pdftoppm ffmpeg ffprobe yt-dlp"
+    VERIFY_BINS="pdftotext pdfimages pdftoppm python3 ffmpeg ffprobe yt-dlp"
     if [ "$TESSERACT_UNPACKAGED" = false ]; then
-        VERIFY_BINS="pdftotext pdfimages pdftoppm tesseract ffmpeg ffprobe yt-dlp"
+        VERIFY_BINS="pdftotext pdfimages pdftoppm python3 tesseract ffmpeg ffprobe yt-dlp"
     fi
     if [ "$CHECK_WHISPER_CLI" = true ]; then
         VERIFY_BINS="$VERIFY_BINS whisper-cli"
@@ -956,7 +1100,7 @@ if [ "$DRY_RUN" = false ]; then
         VERIFY_BINS="$VERIFY_BINS openshell"
     fi
     if [ "$WITH_TRADING_TOOLS" = true ]; then
-        VERIFY_BINS="$VERIFY_BINS node npm python3"
+        VERIFY_BINS="$VERIFY_BINS node npm"
     fi
     if [ "$WITH_JAVA" = true ]; then
         VERIFY_BINS="$VERIFY_BINS java javac mvn gradle"
@@ -990,6 +1134,14 @@ if [ "$DRY_RUN" = false ]; then
             echo "  ok: rapidocr ($MARKER_VENV)"
         else
             echo "  MISSING: rapidocr venv at $MARKER_VENV (post-install check failed)" >&2
+        fi
+    fi
+    if [ "$WITH_PDF_NATIVE" = true ]; then
+        PDF_NATIVE_MISSING=$(pdf_native_missing)
+        if [ -z "$PDF_NATIVE_MISSING" ]; then
+            echo "  ok: pdf-native venv ($PDF_NATIVE_VENV: $PDF_NATIVE_PIP)"
+        else
+            echo "  MISSING: pdf-native venv at $PDF_NATIVE_VENV lacks $PDF_NATIVE_MISSING (post-install check failed)" >&2
         fi
     fi
     if [ "$WITH_RUST" = true ]; then

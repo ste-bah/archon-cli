@@ -431,11 +431,11 @@ pub fn normalize_command(command: &str) -> String {
     command.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Bullets under a `##`-level heading, matched case-insensitively.
-/// Whether a heading found in the document answers the requested one.
-///
-/// Equal, or one a whole-word prefix of the other. See the call site for the
-/// two live failures this exists for.
+// Bullets under a `##`-level heading, matched case-insensitively.
+// Whether a heading found in the document answers the requested one.
+//
+// Equal, or one a whole-word prefix of the other. See the call site for the
+// two live failures this exists for.
 
 #[cfg(test)]
 mod tests;

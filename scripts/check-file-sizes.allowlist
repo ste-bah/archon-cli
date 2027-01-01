@@ -197,7 +197,6 @@ crates/archon-core/src/dispatch.rs
 # ingest_directory.rs and brought ingest.rs down to 478 lines. The
 # allowlist entry is no longer needed.
 crates/archon-docs/src/retrieval.rs
-crates/archon-docs/src/store.rs
 
 # --- archon-learning ---
 crates/archon-learning/src/apply.rs

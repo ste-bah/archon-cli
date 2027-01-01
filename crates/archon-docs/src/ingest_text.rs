@@ -88,6 +88,20 @@ pub fn ingest_text_source(
         &content_hash,
         content,
     )?;
+    // Ingested ⇒ the sentence layer exists (the same invariant as the PDF path).
+    crate::sentence_index::rebuild_document(db, &document_id)?;
+    // Admissibility runs warn-only for text sources: probe hits describe the source's own
+    // text, not our extraction, so they are surfaced but the document is not refused.
+    match crate::admissibility::check_document(db, &document_id, true, false) {
+        Ok(report) => {
+            for note in report.failures.iter().chain(report.warnings.iter()) {
+                tracing::warn!(document_id = %document_id, "text-source admissibility: {note}");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(document_id = %document_id, %error, "text-source admissibility check failed");
+        }
+    }
     store::finish_claimed_ingest(db, &document_id, &DocumentStatus::Ingested, claim)
         .map_err(storage)?;
     store::insert_processing_job(
@@ -189,6 +203,7 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial(docs_global_state)]
     fn text_source_ingest_writes_rich_doc_rows() {
         let db = test_db();
         let result = ingest_text_source(
@@ -220,6 +235,7 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial(docs_global_state)]
     fn text_source_ingest_deduplicates_by_content_hash() {
         let db = test_db();
         let first =

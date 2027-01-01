@@ -119,7 +119,7 @@ fn index_loaded_chunks_inner(
             options,
             workers,
             progress,
-            |result| build_persisted_snapshot(provider.as_ref(), result),
+            |result| build_persisted_snapshot(db, provider.as_ref(), result),
         );
     }
     crate::indexing_serial::index_serially(
@@ -133,13 +133,14 @@ fn index_loaded_chunks_inner(
 }
 
 pub(crate) fn build_persisted_snapshot(
+    db: &DbInstance,
     provider: &dyn crate::embed::LocalEmbeddingProvider,
     result: IndexResult,
 ) -> Result<IndexResult, DocsError> {
     if result.indexed == 0 {
         return Ok(result);
     }
-    crate::vector_store::DocVectorStore::acquire_default()
+    crate::vector_store::DocVectorStore::acquire_for_db(db)
         .and_then(|store| store.build_hnsw(provider.backend_name(), provider.dimension(), None))
         .map_err(|error| DocsError::Retrieval {
             message: format!("build persisted HNSW snapshot after indexing: {error}"),
@@ -170,7 +171,7 @@ pub fn index_chunk(db: &DbInstance, chunk: &ChunkArtifact) -> Result<(), DocsErr
             message: "embed_chunks returned empty".into(),
         });
     };
-    let vector_store = match crate::vector_store::DocVectorStore::acquire_default() {
+    let vector_store = match crate::vector_store::DocVectorStore::acquire_for_db(db) {
         Ok(store) => store,
         Err(error) => {
             let _ = store::update_chunk_embedding_status(db, &chunk.chunk_id, "failed");
@@ -194,6 +195,7 @@ pub fn index_chunk(db: &DbInstance, chunk: &ChunkArtifact) -> Result<(), DocsErr
         });
     }
     build_persisted_snapshot(
+        db,
         provider.as_ref(),
         IndexResult {
             indexed: 1,

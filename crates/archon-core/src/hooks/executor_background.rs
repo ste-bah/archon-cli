@@ -2,6 +2,7 @@ use super::super::types::{HookConfig, HookOutcome};
 use super::executor_process::run_command;
 use super::{HookExecutionResult, RunError, hook_failure_execution_result, interpret_exit_code};
 
+#[allow(clippy::too_many_arguments)] // one owned value per field the detached task moves; a struct used once would only rename them
 pub(super) fn spawn_background(
     command: String,
     input: serde_json::Value,

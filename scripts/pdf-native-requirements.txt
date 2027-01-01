@@ -1,0 +1,10 @@
+# The Python packages of the native PDF sidecar's `hybrid` and `pymupdf` engines. The install scripts and the CI
+# job install from this file, so the versions the tests run against are the versions a user gets.
+# pymupdf-layout needs the pymupdf of its own version: change the three together, then run
+# `python3 -m unittest discover -s scripts/tests -p 'test_pdf_native_*.py'` and compare the text of some PDFs.
+pymupdf==1.28.2
+pymupdf-layout==1.28.2
+pymupdf4llm==1.28.2
+# 1.30.0 has no build for Python 3.10
+onnxruntime==1.30.0; python_version >= "3.11"
+onnxruntime; python_version < "3.11"

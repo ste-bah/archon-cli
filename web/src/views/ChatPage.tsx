@@ -117,6 +117,7 @@ export function ChatPage({ uploadPolicy }: ChatPageProps) {
           dataBase64: null,
           storedPath: null,
           documentId: null,
+          failure: null,
         };
         if (result.accepted) {
           setAttachments((current) => [...current, item]);
@@ -176,6 +177,10 @@ export function ChatPage({ uploadPolicy }: ChatPageProps) {
         }));
         setHistoryMeta((current) => ({ ...current, storedPath: response.storedPath, status: "Turn saved" }));
       } else {
+        const told = response.attachments.length ? response.attachments : displayedAttachments;
+        setMessages((current) => current.map((item) => (
+          item.id === userId ? { ...item, attachments: told, pending: false } : item
+        )));
         replacePending(assistantId, "Message blocked", response.policyReason);
       }
     } catch (error) {
@@ -304,6 +309,9 @@ export function AttachmentList({ attachments }: { attachments: WebChatAttachment
               operator needs to reference the document in a later turn. */}
           {attachment.documentId
             ? <em className="attachment-chip__doc-id" title={`Archon docs document ${attachment.documentId}`}>ingested as {attachment.documentId}</em>
+            : null}
+          {attachment.failure
+            ? <em className="attachment-chip__failure" title={attachment.failure}>{attachment.failure}</em>
             : null}
         </span>
       ))}

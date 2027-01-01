@@ -9,6 +9,8 @@ pub(crate) fn require_launch_prd_unchanged(
     if command_id != "freeze-acceptance" {
         return Ok(());
     }
+    // The closure holds a test-only fault hook (`#[cfg(test)]`); outside tests it wraps one call.
+    #[cfg_attr(not(test), allow(clippy::redundant_closure_call))]
     let input = (|| -> anyhow::Result<_> {
         #[cfg(test)]
         super::workflow_host_fault_test_hooks::fire(

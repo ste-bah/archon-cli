@@ -280,12 +280,12 @@ impl BedrockProvider {
             );
         }
 
-        let url_parsed = Url::parse(&url)
-            .map_err(|e| LlmError::Serialize(format!("invalid URL: {e}").into()))?;
+        let url_parsed =
+            Url::parse(url).map_err(|e| LlmError::Serialize(format!("invalid URL: {e}").into()))?;
         let host = url_parsed.host_str().unwrap_or("").to_string();
         let path = url_parsed.path().to_string();
 
-        let signed = signed_headers(&creds, &host, &path, &self.region, &body_bytes);
+        let signed = signed_headers(creds, &host, &path, &self.region, &body_bytes);
 
         let mut req = self
             .http

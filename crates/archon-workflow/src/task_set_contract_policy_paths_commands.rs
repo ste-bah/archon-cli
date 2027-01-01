@@ -64,9 +64,13 @@ fn scoped_paths(
         } else {
             Vec::new()
         };
-        programs.extend(segment.windows(2).enumerate().filter_map(|(index, pair)| {
-            (pair[0] == heredoc_flag).then(|| (0, index + 1, pair[1].clone()))
-        }));
+        programs.extend(
+            segment
+                .windows(2)
+                .enumerate()
+                .filter(|&(_index, pair)| pair[0] == heredoc_flag)
+                .map(|(index, pair)| (0, index + 1, pair[1].clone())),
+        );
         // Program operands have their own grammar and directory state. They must
         // neither be read as outer operands nor change the caller's directory.
         let mut outside = segment.to_vec();
@@ -129,7 +133,7 @@ fn scoped_paths(
                 directory = Some(target);
             }
         }
-        if next.is_some_and(unknown_operator) && !(next == Some("||") && !changes_directory) {
+        if next.is_some_and(unknown_operator) && (next != Some("||") || changes_directory) {
             directory = None;
         }
         start = end + 1;

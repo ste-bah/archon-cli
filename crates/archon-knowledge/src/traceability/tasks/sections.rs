@@ -53,10 +53,10 @@ pub(super) fn section_bullets(raw: &str, heading: &str) -> Vec<String> {
         if !inside {
             continue;
         }
-        if let Some(item) = archon_write_plan::declared_paths::markdown_bullet_item(trimmed) {
-            if !item.is_empty() {
-                items.push(item.to_string());
-            }
+        if let Some(item) = archon_write_plan::declared_paths::markdown_bullet_item(trimmed)
+            && !item.is_empty()
+        {
+            items.push(item.to_string());
         }
     }
     items

@@ -18,14 +18,12 @@ pub(super) fn to_llm_error(
             retry_after_secs,
             message: message.into(),
         })
-    } else if let Some(retry_after_secs) = retry_after_secs {
-        Some(LlmError::RateLimited {
+    } else {
+        retry_after_secs.map(|retry_after_secs| LlmError::RateLimited {
             retry_after_secs,
             from_provider: true,
             pipeline_retry_after_secs: None,
             message: message.into(),
         })
-    } else {
-        None
     }
 }

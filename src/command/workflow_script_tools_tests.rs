@@ -127,6 +127,9 @@ async fn a_script_can_grep_files_directly() {
     );
 }
 
+// USER_DATA_ENV_LOCK is the std mutex the synchronous tests share; it is held to the
+// end so the cleared cargo job variables cannot change under the awaited call.
+#[allow(clippy::await_holding_lock)]
 #[cfg(unix)]
 #[tokio::test]
 async fn script_bash_uses_project_layer_cargo_limits() {

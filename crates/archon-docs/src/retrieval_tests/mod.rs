@@ -8,6 +8,8 @@ use crate::store;
 mod exact;
 mod hybrid;
 mod indexing;
+mod provider_changed;
+mod zero_width;
 
 fn test_db() -> DbInstance {
     DbInstance::new("mem", "", Default::default()).unwrap()

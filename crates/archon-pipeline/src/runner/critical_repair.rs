@@ -1,6 +1,8 @@
 use super::*;
 use anyhow::Result;
 
+// The runner's borrowed state at its two call sites; a struct would only rename it.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn repair_judged_artifact(
     facade: &dyn PipelineFacade,
     llm: &dyn LlmClient,
@@ -162,35 +164,6 @@ fn repair_rejection_reason(
     }
 }
 
-#[cfg(test)]
-mod repair_validation_tests {
-    use super::repair_rejection_reason;
-
-    #[test]
-    fn empty_repair_is_rejected() {
-        assert_eq!(
-            repair_rejection_reason(" \n ", 0.0, 0.5).as_deref(),
-            Some("repair rejected: response was empty")
-        );
-    }
-
-    #[test]
-    fn repair_must_pass_basic_artifact_checks() {
-        let refusal =
-            crate::research::final_steps::score_combiner_output("I cannot help with that request.");
-        let valid = crate::research::final_steps::score_combiner_output(
-            "# Paper\n\n## Abstract\n\nSummary.\n\n## Introduction\n\nContext.\n\n## Methods\n\nApproach.\n\n## Results\n\nFindings.\n\n## Discussion\n\nAnalysis.\n\n## References\n\nSmith (2024).\n\n## Appendix\n\nDetails.",
-        );
-        assert!(refusal.overall < 0.5);
-        assert!(valid.overall >= 0.5);
-        assert!(
-            repair_rejection_reason("I cannot help with that request.", refusal.overall, 0.5)
-                .is_some()
-        );
-        assert!(repair_rejection_reason("valid repaired paper", valid.overall, 0.5).is_none());
-    }
-}
-
 pub(super) fn write_exhausted_validator_draft(
     facade: &dyn PipelineFacade,
     session: &PipelineSession,
@@ -230,4 +203,33 @@ pub(super) fn write_exhausted_validator_draft(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod repair_validation_tests {
+    use super::repair_rejection_reason;
+
+    #[test]
+    fn empty_repair_is_rejected() {
+        assert_eq!(
+            repair_rejection_reason(" \n ", 0.0, 0.5).as_deref(),
+            Some("repair rejected: response was empty")
+        );
+    }
+
+    #[test]
+    fn repair_must_pass_basic_artifact_checks() {
+        let refusal =
+            crate::research::final_steps::score_combiner_output("I cannot help with that request.");
+        let valid = crate::research::final_steps::score_combiner_output(
+            "# Paper\n\n## Abstract\n\nSummary.\n\n## Introduction\n\nContext.\n\n## Methods\n\nApproach.\n\n## Results\n\nFindings.\n\n## Discussion\n\nAnalysis.\n\n## References\n\nSmith (2024).\n\n## Appendix\n\nDetails.",
+        );
+        assert!(refusal.overall < 0.5);
+        assert!(valid.overall >= 0.5);
+        assert!(
+            repair_rejection_reason("I cannot help with that request.", refusal.overall, 0.5)
+                .is_some()
+        );
+        assert!(repair_rejection_reason("valid repaired paper", valid.overall, 0.5).is_none());
+    }
 }

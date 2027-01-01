@@ -78,7 +78,7 @@ pub fn apply_shell_roots(
     }
     let configured = cache_root();
     let external = cfg!(target_os = "macos")
-        && archon_shell::paths::path_starts_with(&repository, Path::new("/Volumes"));
+        && archon_shell::paths::path_starts_with(repository, Path::new("/Volumes"));
     if leased || (configured.is_none() && !external) {
         return Ok(None);
     }

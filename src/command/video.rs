@@ -14,11 +14,21 @@ pub async fn handle_video_command(action: VideoAction) -> Result<()> {
 }
 
 async fn handle_video_command_inner(action: VideoAction) -> Result<()> {
-    let db = open_db()?;
     let project_root = std::env::current_dir()?;
-    let policy = archon_policy::load_effective_policy(&project_root)
-        .ok()
-        .unwrap_or_default();
+    let policy = match &action {
+        // It may start the downloader that the policy names, so it needs the policy.
+        VideoAction::Ingest { .. } => {
+            use archon_policy::{PolicyError, ProgramUse, load_policy_to_run};
+            load_policy_to_run(&project_root, ProgramUse::Video).map_err(|e| match e {
+                PolicyError::ProgramsRefused { .. } => {
+                    anyhow::anyhow!("no video was ingested. {e}")
+                }
+                e => anyhow::anyhow!(e.refusal(&project_root)),
+            })?
+        }
+        _ => archon_policy::load_effective_policy(&project_root).unwrap_or_default(),
+    };
+    let db = open_db()?;
     match action {
         VideoAction::Ingest {
             source,

@@ -1,5 +1,9 @@
 use super::*;
+
+/// Some commands make an `.archon` in the working directory, which belongs to the whole process:
+/// serial with the tests that go to a folder of their own and look what is made there.
 #[test]
+#[serial_test::serial(pipeline_embed)]
 fn dispatch_smoke_all_primaries_route_without_unknown_error() {
     // For every primary P registered in `default_registry()`:
     //   1. Build a fresh `(ctx, rx)` — each iteration needs its

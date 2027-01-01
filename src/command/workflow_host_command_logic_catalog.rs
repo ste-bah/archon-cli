@@ -69,7 +69,17 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // #599 re-pin: version 83 covers retained skeleton contract validation and shared contract refusals; closed-whitelist correction scans each byte once with an explicit delimiter stack (32 levels, 4096 bytes), checks nested operands and substitutions in that scan, and drops inert POSIX assignments, grouping, comments, redirections and here-doc bodies before judging all words; bare negation is never a template, refusal text describes unreplaced placeholders without claiming an exit status, and template rows live in the sibling test module and the inline tests. Same unreleased version; pins are NOT recomputed here; CI must recompute them.
         // integ-1108 (#572 S0-S3, #567, #497, #460): version 86, see the version line.
         // integ-1108 S2 re-pin only: link and ownership diagnostics at freeze-skeleton write .decompose.log lines only; A4 candidates, eligibility and exclusions are unchanged (observations moved to a child module); test-only harness files follow S1ab script functions; no verdict rule changed.
-        sources_digest: "9347b563e2689236d9ddc458e29f75560fe06d6a980b8c9ccd53a132f517132d",
+        // PDF ingestion re-pin only (version 89 kept): the single changed closure file is
+        // write_coordinator/patch_apply/materialize_scope.rs, which adds "two-up-first-pages.json" to
+        // ENGINE_LOADED. That list decides which `.archon/<namespace>` is engine-owned data in the landing
+        // and input-tripwire paths; no freeze verdict reads it (the freeze roots never call .landing(),
+        // not_an_input(), project_data() or namespaced_project_data_artifact()), so no verdict changes.
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        // Native PDF sidecar re-pin only, version 89 kept: materialize_scope.rs adds "venv-native" (the
+        // native PDF sidecar's venv) to ENGINE_LOADED, the same kind of change as the PDF ingestion re-pin; no
+        // freeze verdict reads the landing or input-tripwire paths, so no verdict changes.
+        sources_digest: "d516ff0e32f7f3306c3cb123d333fbdba873a2ed8d264d2d7808242ada7ee352",
         build_bound: false,
     },
     CapabilityLogic {
@@ -122,7 +132,14 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // #599 re-pin: version 11 covers shared contract refusals and repair ownership; closed-whitelist correction scans each byte once with an explicit delimiter stack (32 levels, 4096 bytes), checks nested operands and substitutions in that scan, and drops inert POSIX assignments, grouping, comments, redirections and here-doc bodies before judging all words; bare negation is never a template, refusal text describes unreplaced placeholders without claiming an exit status, and template rows live in the sibling test module and the inline tests. Same unreleased version; pins are NOT recomputed here; CI must recompute them.
         // integ-1108 (#572 S0-S3, #567, #497, #460): version 12, see the version line.
         // integ-1108 S2 re-pin only: link and ownership diagnostics at freeze-skeleton write .decompose.log lines only; A4 candidates, eligibility and exclusions are unchanged (observations moved to a child module); test-only harness files follow S1ab script functions; no verdict rule changed.
-        sources_digest: "9347b563e2689236d9ddc458e29f75560fe06d6a980b8c9ccd53a132f517132d",
+        // PDF ingestion re-pin only (version 14 kept): same single changed closure file as freeze-acceptance,
+        // write_coordinator/patch_apply/materialize_scope.rs, which only adds "two-up-first-pages.json" to
+        // ENGINE_LOADED; skeleton freeze reads neither the landing path nor the input tripwire, so no verdict changes.
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        // Native PDF sidecar re-pin only, version 14 kept: materialize_scope.rs adds "venv-native" to
+        // ENGINE_LOADED; skeleton freeze reads neither the landing path nor the input tripwire.
+        sources_digest: "d516ff0e32f7f3306c3cb123d333fbdba873a2ed8d264d2d7808242ada7ee352",
         build_bound: false,
     },
     CapabilityLogic {
@@ -203,7 +220,9 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // #599 re-pin: version 33 covers shared contract refusals and frozen-field repair ownership; closed-whitelist correction scans each byte once with an explicit delimiter stack (32 levels, 4096 bytes), checks nested operands and substitutions in that scan, and drops inert POSIX assignments, grouping, comments, redirections and here-doc bodies before judging all words; bare negation is never a template, refusal text describes unreplaced placeholders without claiming an exit status, and template rows live in the sibling test module and the inline tests. Same unreleased version; pins are NOT recomputed here; CI must recompute them.
         // integ-1108 (#572 S0-S3, #567, #497, #460): version 34, see the version line.
         // integ-1108 S2 re-pin only: link and ownership diagnostics at freeze-skeleton write .decompose.log lines only; A4 candidates, eligibility and exclusions are unchanged (observations moved to a child module); test-only harness files follow S1ab script functions; no verdict rule changed.
-        sources_digest: "38fbc628bb2b23b33d90c61ae085b499145b0f3010170bd3b7bf91b0014e09fd",
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        sources_digest: "2a753838e2375da5459f6bae11febf09f677fc4ed85fc01d80b3eb3cacc17442",
         build_bound: false,
     },
     CapabilityLogic {
@@ -270,7 +289,9 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // #599 re-pin: version 29 covers shared contract refusals and frozen-field repair ownership; closed-whitelist correction scans each byte once with an explicit delimiter stack (32 levels, 4096 bytes), checks nested operands and substitutions in that scan, and drops inert POSIX assignments, grouping, comments, redirections and here-doc bodies before judging all words; bare negation is never a template, refusal text describes unreplaced placeholders without claiming an exit status, and template rows live in the sibling test module and the inline tests. Same unreleased version; pins are NOT recomputed here; CI must recompute them.
         // integ-1108 re-pin only (#572 S3): a body deliverable `implements` is now parsed; no host-landed body can carry it because land-task-body stamps the frozen contracts; set-lint still refuses it as frozen_field_changed; #567/#497/#460/#572 S1 prompt and script changes are read by no verdict here.
         // integ-1108 S2 re-pin only: link and ownership diagnostics at freeze-skeleton write .decompose.log lines only; A4 candidates, eligibility and exclusions are unchanged (observations moved to a child module); test-only harness files follow S1ab script functions; no verdict rule changed.
-        sources_digest: "38fbc628bb2b23b33d90c61ae085b499145b0f3010170bd3b7bf91b0014e09fd",
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        sources_digest: "2a753838e2375da5459f6bae11febf09f677fc4ed85fc01d80b3eb3cacc17442",
         build_bound: false,
     },
     CapabilityLogic {
@@ -300,7 +321,15 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // #599 re-pin: version 15 covers shared deliverable-contract validation of trace inputs; closed-whitelist correction scans each byte once with an explicit delimiter stack (32 levels, 4096 bytes), checks nested operands and substitutions in that scan, and drops inert POSIX assignments, grouping, comments, redirections and here-doc bodies before judging all words; bare negation is never a template, refusal text describes unreplaced placeholders without claiming an exit status, and template rows live in the sibling test module and the inline tests. Same unreleased version; pins are NOT recomputed here; CI must recompute them.
         // integ-1108 re-pin only (#572 S3): a body deliverable `implements` is now parsed; trace ignores it; #572 S1 coverable ids reach no trace verdict.
         // #572 S4a re-pin only: shared lock and deliverable types gain optional fields (byte-identical when empty); a verdict-invariance test proves no verification or trace verdict changes.
-        sources_digest: "c85abb923b3e21ca6806869d7774dff34eaafa9a74c09d926192782962a1cb45",
+        // PDF ingestion re-pin only (version 15 kept): the only changed file in this closure is
+        // crates/archon-knowledge/src/lib.rs, which declares the docs/corpus modules (annotations,
+        // cards*, corpus, elements*, layers, paragraphs*). None of them is traceability/, which holds the
+        // trace verdict; the declarations move the digest and nothing else. No verdict rule changed.
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        // Ingestion pipeline re-pin only, version kept: crates/archon-knowledge/src/lib.rs declares the
+        // new `pipeline` module; the only changed file in this closure, not traceability/. No verdict rule changed.
+        sources_digest: "59025880d7d735539a4272fa76512d3f1de1e80bb203e5eb305ef03f4dd9e930",
         build_bound: true,
     },
     CapabilityLogic {
@@ -366,7 +395,9 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // integ-1108: version 23, see the version line.
         // integ-1108 S2 re-pin only: link and ownership diagnostics at freeze-skeleton write .decompose.log lines only; A4 candidates, eligibility and exclusions are unchanged (observations moved to a child module); test-only harness files follow S1ab script functions; no verdict rule changed.
         // #572 S4a re-pin only: shared lock and deliverable types gain optional fields (byte-identical when empty); a verdict-invariance test proves no verification or trace verdict changes.
-        sources_digest: "1843c896d5795508a1cc279062ad47513a3b896b39beda019c6af8a3c77e3c2c",
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        sources_digest: "ed5faffbea40157d6992cf327a89da59ca5c8e9dc78796f529ce926f039d37c3",
         build_bound: true,
     },
     CapabilityLogic {
@@ -415,7 +446,9 @@ pub(crate) const CAPABILITY_LOGIC: &[CapabilityLogic] = &[
         // integ-1108 re-pin only (#572 S3): shared schema closure (FrozenTask.status, deliverable implements) round-trips byte-identical; no verdict rule changed.
         // integ-1108 S2 re-pin only: link and ownership diagnostics at freeze-skeleton write .decompose.log lines only; A4 candidates, eligibility and exclusions are unchanged (observations moved to a child module); test-only harness files follow S1ab script functions; no verdict rule changed.
         // #572 S4a re-pin only: shared lock and deliverable types gain optional fields (byte-identical when empty); a verdict-invariance test proves no verification or trace verdict changes.
-        sources_digest: "1843c896d5795508a1cc279062ad47513a3b896b39beda019c6af8a3c77e3c2c",
+        // Clippy re-pin only (first pass), version kept: clippy refactors in archon-core/-knowledge/-workflow (let-chains, named booleans, type aliases, needless borrows) change no verdict.
+        // Clippy re-pin only (second pass), version kept: clippy refactors in src/command, archon-llm, archon-tools and archon-pipeline (let-chains, `?` for let-else, type aliases, struct literals for default-then-assign, needless borrows, test-hook closures kept with an allow) change no verdict.
+        sources_digest: "ed5faffbea40157d6992cf327a89da59ca5c8e9dc78796f529ce926f039d37c3",
         build_bound: true,
     },
 ];

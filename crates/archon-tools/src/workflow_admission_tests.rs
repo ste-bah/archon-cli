@@ -25,12 +25,10 @@ fn fence(state: &Arc<AtomicU8>, checks: &Arc<AtomicUsize>) -> AdmissionFence {
     })
 }
 
-fn bounded<T>(work: impl Future<Output = T>) -> impl Future<Output = T> {
-    async move {
-        tokio::time::timeout(Duration::from_secs(30), work)
-            .await
-            .expect("a fence regression must fail, not hang")
-    }
+async fn bounded<T>(work: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(30), work)
+        .await
+        .expect("a fence regression must fail, not hang")
 }
 
 /// Spawn fenced work that reports when it was admitted, then waits on `rx`.

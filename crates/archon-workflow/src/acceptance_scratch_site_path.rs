@@ -164,7 +164,7 @@ fn repository_copy_target(
     let repository_copy = live_target
         .strip_prefix(repository)
         .ok()
-        .is_some_and(|relative| site_target.starts_with(&site_repository.join(relative)));
+        .is_some_and(|relative| site_target.starts_with(site_repository.join(relative)));
     discovered_copy || repository_copy
 }
 

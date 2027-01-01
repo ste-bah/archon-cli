@@ -267,36 +267,6 @@ fn parse_error(data: &str) -> Result<StreamEvent, StreamError> {
     })
 }
 
-#[cfg(test)]
-mod provider_error_redaction_tests {
-    use super::*;
-
-    #[test]
-    fn post_content_sse_error_is_redacted_when_it_enters_stream_event() {
-        let secret = format!("sk-ant-api03-{}", uuid::Uuid::new_v4().simple());
-        let data = serde_json::json!({"error": {
-            "type": "overloaded_error",
-            "message": format!("api_key={secret}")
-        }})
-        .to_string();
-        let event = parse_error(&data).unwrap();
-        let StreamEvent::Error { message, .. } = event else {
-            panic!("expected error event")
-        };
-        println!(
-            "EVIDENCE #364 post-content-error BEFORE: api_key value from provider AFTER: {message}"
-        );
-        assert!(
-            !message.contains(&secret),
-            "provider error leaked: {message}"
-        );
-        assert!(
-            message.contains("REDACTED"),
-            "redaction marker missing: {message}"
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Raw SSE line splitter
 // ---------------------------------------------------------------------------
@@ -327,4 +297,34 @@ pub fn split_sse_lines(raw: &str) -> Vec<(&str, &str)> {
     }
 
     pairs
+}
+
+#[cfg(test)]
+mod provider_error_redaction_tests {
+    use super::*;
+
+    #[test]
+    fn post_content_sse_error_is_redacted_when_it_enters_stream_event() {
+        let secret = format!("sk-ant-api03-{}", uuid::Uuid::new_v4().simple());
+        let data = serde_json::json!({"error": {
+            "type": "overloaded_error",
+            "message": format!("api_key={secret}")
+        }})
+        .to_string();
+        let event = parse_error(&data).unwrap();
+        let StreamEvent::Error { message, .. } = event else {
+            panic!("expected error event")
+        };
+        println!(
+            "EVIDENCE #364 post-content-error BEFORE: api_key value from provider AFTER: {message}"
+        );
+        assert!(
+            !message.contains(&secret),
+            "provider error leaked: {message}"
+        );
+        assert!(
+            message.contains("REDACTED"),
+            "redaction marker missing: {message}"
+        );
+    }
 }

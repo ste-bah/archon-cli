@@ -61,12 +61,16 @@ archon-cli links against OpenSSL via `reqwest` (rustls is also enabled, but buil
 > "is perl installed?" check misses.
 
 Optional local video/image fallbacks use Python packages rather than OS
-packages. Install them into the Python environment used to start Archon when
-you want RapidOCR frame OCR or OpenCV frame extraction fallback:
+packages. For RapidOCR, which reads text in images and video frames, let the script make an environment
+in your home folder, where archon finds it:
 
 ```bash
-python3 -m pip install rapidocr opencv-python
+sudo scripts/install-system-deps.sh --with-ocr
 ```
+
+To use another Python that has `rapidocr`, name it with `ARCHON_RAPIDOCR_PYTHON`. Packages in the per-user folder of
+pip (`pip install --user`) are not seen. The OpenCV frame extraction fallback uses the `python3` on the `PATH`
+and needs `opencv-python` there.
 
 `rapidocr_onnxruntime` is also supported for older environments, but the current
 RapidOCR package is the preferred install path.

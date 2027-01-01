@@ -126,16 +126,19 @@ fn waits_through_a_progressing_holder(context: &'static str) {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn production_ingestion_waits_through_a_progressing_holder_at_job_creation() {
     waits_through_a_progressing_holder("insert doc_processing_jobs");
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn production_ingestion_waits_through_a_progressing_holder_at_page_creation() {
     waits_through_a_progressing_holder("insert doc_pages");
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn production_ingestion_waits_through_a_progressing_holder_at_chunk_creation() {
     waits_through_a_progressing_holder("insert doc_chunks");
 }
@@ -145,6 +148,7 @@ fn production_ingestion_waits_through_a_progressing_holder_at_chunk_creation() {
 const GIVE_UP: Duration = Duration::from_secs(150);
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn production_ingestion_pauses_on_a_wedged_lock_holder_then_resumes() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("docs.db");

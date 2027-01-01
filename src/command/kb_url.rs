@@ -1,6 +1,7 @@
 use anyhow::Result;
 use cozo::DbInstance;
 
+use crate::command::docs_reprocess::native_extractor_banner;
 use crate::command::kb_ingest_output::print_file_result;
 
 pub(crate) async fn ingest_url(
@@ -18,6 +19,10 @@ pub(crate) async fn ingest_url(
     let bytes = response.bytes().await?;
 
     if archon_docs::ingest::is_supported_media_type(&media_type) {
+        if media_type == "application/pdf" {
+            let line = native_extractor_banner(&policy.docs.pdf, 1);
+            println!("{line}");
+        }
         let result = archon_docs::ingest_bytes::ingest_bytes_source_with_policy(
             db,
             source,
@@ -25,8 +30,9 @@ pub(crate) async fn ingest_url(
             &bytes,
             policy,
         )
-        .await?;
-        print_file_result(db, &result, vlm_report)?;
+        .await
+        .map_err(|e| anyhow::anyhow!("Ingest failed: {e}"))?;
+        print_file_result(db, source, &result, vlm_report)?;
         return Ok(result.document_id);
     }
 

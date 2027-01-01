@@ -116,8 +116,11 @@ async fn executor_parses_prepared_manifest_from_full_spilled_stdout() {
 /// child does, from stdin or the spill a bounded view names.
 struct SpilledStdinProcess {
     inner: PreparedBodyProcess,
-    seen: std::sync::Arc<std::sync::Mutex<Option<(Vec<u8>, Vec<u8>)>>>,
+    seen: std::sync::Arc<std::sync::Mutex<Option<StdinAndSpill>>>,
 }
+
+/// The stdin bytes and the spill bytes a process saw.
+type StdinAndSpill = (Vec<u8>, Vec<u8>);
 
 #[async_trait::async_trait]
 impl super::workflow_host_command_exec::HostCommandProcessAdapter for SpilledStdinProcess {

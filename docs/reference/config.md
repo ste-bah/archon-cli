@@ -1722,7 +1722,7 @@ model.
 
 ## Workspace policy
 
-Runtime gates live in `.archon/policy.toml`, not `config.toml`. The repo and `archon-init.sh` templates include every current policy field:
+Runtime gates live in `.archon/policy.toml`, not `config.toml`. The repo and `archon-init.sh` templates include every current policy field, except the [settings that name a program](../policy.md#settings-that-name-a-program), which a workspace policy may not hold:
 
 ```toml
 [policy.network]

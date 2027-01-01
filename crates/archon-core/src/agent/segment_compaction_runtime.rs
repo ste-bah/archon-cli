@@ -52,6 +52,7 @@ impl Agent {
         }
     }
 
+    #[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError inside AgentLoopError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
     pub fn recall_compaction_segment(
         &self,
         segment_id: &str,
@@ -99,6 +100,7 @@ impl Agent {
         pending
     }
 
+    #[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError inside AgentLoopError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
     pub(super) fn messages_for_turn_request(
         &self,
         active_model: &str,
@@ -220,6 +222,7 @@ impl Agent {
         );
     }
 
+    #[allow(clippy::result_large_err)] // the Err carries archon_llm's LlmError inside AgentLoopError (>=128 bytes), returned unboxed by every provider API; boxing it here only would split the error vocabulary
     fn assemble_stored_compaction_messages(
         &self,
     ) -> Result<Vec<serde_json::Value>, AgentLoopError> {

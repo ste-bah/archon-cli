@@ -92,9 +92,9 @@ pub(crate) fn describe(input: &[u8], error: &serde_json::Error) -> String {
         ""
     };
     let eof_note = if is_eof { "; reply ends here" } else { "" };
+    let class = error.classify();
     format!(
-        "{} at line {line} column {column}; near `{excerpt}`{escape_rule}{block_direction}{eof_note}",
-        format!("{:?}", error.classify())
+        "{class:?} at line {line} column {column}; near `{excerpt}`{escape_rule}{block_direction}{eof_note}"
     )
 }
 
@@ -153,11 +153,11 @@ fn command_script_needs_block(source: &str, error_offset: usize) -> bool {
             }
             if is_key && closed && cursor < limit {
                 let raw = &source[value_start..cursor];
-                if let Ok(key) = serde_json::from_str::<String>(&format!("\"{raw}\"")) {
-                    if let Some(parent) = stack.last_mut() {
-                        parent.key = Some(key);
-                        parent.expect_key = false;
-                    }
+                if let Ok(key) = serde_json::from_str::<String>(&format!("\"{raw}\""))
+                    && let Some(parent) = stack.last_mut()
+                {
+                    parent.key = Some(key);
+                    parent.expect_key = false;
                 }
             }
             index = if closed { cursor + 1 } else { bytes.len() }.min(limit);

@@ -13,6 +13,9 @@ const DATA_STORES: &[&str] = &[
     // providers under `src/command/trading_data_provider/`: datasets and
     // strategy artifacts, never configuration.
     "trading-lab",
+    // `archon corpus-index build-elements --figures` reads <document_id>.jsonl placement
+    // rows here, written by the figure-placement export: document data, not behaviour.
+    "figures",
 ];
 
 fn workspace_root() -> PathBuf {

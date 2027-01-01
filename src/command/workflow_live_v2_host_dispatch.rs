@@ -432,7 +432,7 @@ pub(super) async fn run_single_v2_agent_call_in_repository(
             v2_store,
             &execution.call.id,
             &own_work,
-            || on_heap(|| invoke()),
+            || on_heap(invoke),
         )
     });
     match scope {

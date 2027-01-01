@@ -29,10 +29,10 @@ pub(super) fn source(path: &Path, text: &str) -> Source {
             // An assignment before a command belongs to that command's environment.
             if at == statement.len() {
                 assigned.extend(keys);
-            } else if statement[at].0 == "for" {
-                if let Some((key, _, _)) = statement.get(at + 1) {
-                    assigned.insert(key.clone());
-                }
+            } else if statement[at].0 == "for"
+                && let Some((key, _, _)) = statement.get(at + 1)
+            {
+                assigned.insert(key.clone());
             }
         }
     }

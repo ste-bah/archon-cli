@@ -13,12 +13,11 @@ pub(crate) fn cargo_on_path(path: &str) -> Option<PathBuf> {
 /// Resolve cargo for bin tests that run with an empty HOME.
 #[allow(dead_code)]
 pub(crate) fn bin_host_cargo() -> Option<PathBuf> {
-    if let Some(cargo) = std::env::var_os("CARGO").map(PathBuf::from) {
-        if let Some(found) =
+    if let Some(cargo) = std::env::var_os("CARGO").map(PathBuf::from)
+        && let Some(found) =
             resolve_name_or_path(cargo.as_os_str()).filter(|path| !is_rustup_proxy(path))
-        {
-            return Some(found);
-        }
+    {
+        return Some(found);
     }
 
     let toolchain = Command::new("rustup")

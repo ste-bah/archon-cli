@@ -103,8 +103,7 @@ async fn run_agent_attempts(
     };
     if let (Some(artifact_key), Some((pending_attempt, findings))) =
         (repair_artifact.as_deref(), pending_repair)
-    {
-        if let Err(error) = critical_repair::repair_judged_artifact(
+        && let Err(error) = critical_repair::repair_judged_artifact(
             facade,
             llm,
             session,
@@ -116,18 +115,16 @@ async fn run_agent_attempts(
             audit,
         )
         .await
-        {
-            if let Some(audit_run) = audit.as_ref() {
-                audit_run.store().append_event(
-                    &session.id,
-                    crate::audit::types::PipelineEvent::ArtifactRepairRejected {
-                        agent_key: artifact_key.to_string(),
-                        attempt: pending_attempt,
-                        reason: format!("repair abandoned on resume; kept previous paper: {error}"),
-                    },
-                )?;
-            }
-        }
+        && let Some(audit_run) = audit.as_ref()
+    {
+        audit_run.store().append_event(
+            &session.id,
+            crate::audit::types::PipelineEvent::ArtifactRepairRejected {
+                agent_key: artifact_key.to_string(),
+                attempt: pending_attempt,
+                reason: format!("repair abandoned on resume; kept previous paper: {error}"),
+            },
+        )?;
     }
     let mut attempt = if repair_artifact.is_some() {
         audit
@@ -356,31 +353,29 @@ async fn run_agent_attempts(
                     .unwrap_or("quality threshold not met"),
             )?;
         }
-        if let Some(artifact_key) = repair_artifact.as_ref() {
-            if let Err(error) = critical_repair::repair_judged_artifact(
+        if let Some(artifact_key) = repair_artifact.as_ref()
+            && let Err(error) = critical_repair::repair_judged_artifact(
                 facade,
                 llm,
                 session,
                 agent,
-                &artifact_key,
+                artifact_key,
                 attempt,
                 &result.output,
                 ordinal,
                 audit,
             )
             .await
-            {
-                if let Some(audit) = audit.as_ref() {
-                    audit.store().append_event(
-                        &session.id,
-                        crate::audit::types::PipelineEvent::ArtifactRepairRejected {
-                            agent_key: artifact_key.clone(),
-                            attempt,
-                            reason: format!("repair failed; kept previous paper: {error}"),
-                        },
-                    )?;
-                }
-            }
+            && let Some(audit) = audit.as_ref()
+        {
+            audit.store().append_event(
+                &session.id,
+                crate::audit::types::PipelineEvent::ArtifactRepairRejected {
+                    agent_key: artifact_key.clone(),
+                    attempt,
+                    reason: format!("repair failed; kept previous paper: {error}"),
+                },
+            )?;
         }
     }
 }

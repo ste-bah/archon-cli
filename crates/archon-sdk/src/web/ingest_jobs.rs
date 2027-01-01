@@ -77,6 +77,11 @@ pub(crate) async fn start_job(
     job
 }
 
+/// The CLI command a web ingest job runs. The `docs`/`document` and `kb` targets run
+/// `archon docs ingest` and `archon kb ingest`, whose handlers call
+/// `archon_knowledge::pipeline::ingest_path`: the job runs every stage of the default pipeline
+/// (index with the completion audit, vector-compact, paragraphs, block sizes, elements), never
+/// an opt-out, and its stdout tail carries one `Pipeline <stage> [...]` row per stage.
 pub(crate) fn command_args(request: &WebIngestRunRequest) -> Result<Vec<String>, String> {
     let source = request.source.trim();
     if source.is_empty() && request.target != "kb_process" {
@@ -157,4 +162,41 @@ fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(target: &str) -> WebIngestRunRequest {
+        WebIngestRunRequest {
+            target: target.into(),
+            source: "papers/a.pdf".into(),
+            frames: None,
+            asr: None,
+            transcript: None,
+            vlm: false,
+            metadata_only: false,
+            confirmed: true,
+        }
+    }
+
+    /// Entry-point parity for `/api/ingest/run`: the job spawns the binary, so a
+    /// test cannot hand it an embedding provider and check the store; what it pins instead is the
+    /// argument vector `run_handler` passes to `start_job` unchanged. `docs ingest <source>` and
+    /// `kb ingest <source>` reach `archon_knowledge::pipeline::ingest_path` in the binary (proved
+    /// by its `entry_point_parity` tests); any flag added here, an opt-out included, fails this.
+    #[test]
+    fn entry_point_parity_web_ingest_run_spawns_docs_and_kb_ingest_without_an_opt_out() {
+        for (target, verb) in [("docs", "docs"), ("document", "docs"), ("kb", "kb")] {
+            let args = command_args(&request(target)).unwrap();
+            assert_eq!(args, vec![verb, "ingest", "papers/a.pdf"], "{target}");
+            assert!(
+                !args
+                    .iter()
+                    .any(|a| a == "--defer-index" || a == "--defer-layers"),
+                "a web job never defers a stage: {args:?}"
+            );
+        }
+    }
 }

@@ -6,14 +6,18 @@ use anyhow::Result;
 use cozo::DbInstance;
 
 use archon_docs::answer;
-use archon_docs::ingest;
 use archon_docs::inspect;
+use archon_docs::quote_verify::{self, MatchKind, QuoteLocation, Verdict, steps_named};
 use archon_docs::retrieval;
 use archon_docs::retrieval_image;
 use archon_docs::store;
 use archon_docs::vlm::factory::{self as vlm_factory, VlmProviderInitStatus};
 
 mod dispatch;
+mod doctor;
+mod ingest_output;
+pub(crate) mod kb_ingest;
+pub(crate) mod pipeline_output;
 pub use dispatch::handle_docs_command;
 
 fn docs_db_path() -> PathBuf {
@@ -32,9 +36,13 @@ async fn handle_verify_quote(
     limit: usize,
     json: bool,
 ) -> Result<()> {
-    use archon_docs::quote_verify::{self, MatchKind};
-
     let db = open_db()?;
+    // Without this, a mistyped id reads as "the quote is not in that document".
+    if let Some(d) = doc
+        && store::get_doc_source(&db, d)?.is_none()
+    {
+        anyhow::bail!("no document `{d}` in the store; `archon docs list` prints the ids");
+    }
     let locations = match doc {
         Some(d) => quote_verify::find_fragment_bboxes(&db, d, quote)?
             .into_iter()
@@ -46,21 +54,7 @@ async fn handle_verify_quote(
         let out = serde_json::json!({
             "quote": quote,
             "found": !locations.is_empty(),
-            "locations": locations.iter().map(|l| serde_json::json!({
-                "document_id": l.document_id,
-                "source_path": l.source_path,
-                "page_start": l.page_start,
-                "page_end": l.page_end,
-                "match_kind": if l.match_kind == MatchKind::Exact { "exact" } else { "fuzzy" },
-                "similarity": l.similarity,
-                "source_span": l.source_span,
-                "fragments": l.fragments.iter().map(|f| serde_json::json!({
-                    "chunk_id": f.chunk_id,
-                    "page": f.page,
-                    "bbox": f.bbox,
-                    "coord_space": f.coord_space,
-                })).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            "locations": locations.iter().map(location_json).collect::<Vec<_>>(),
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(());
@@ -84,21 +78,7 @@ async fn handle_verify_quote(
         return Ok(());
     }
     for (i, l) in locations.iter().enumerate() {
-        let (mark, label) = match l.match_kind {
-            MatchKind::Exact => ("✓", "EXACT MATCH".to_string()),
-            MatchKind::Fuzzy => (
-                "~",
-                format!(
-                    "FUZZY {:.0}% — {}",
-                    l.similarity * 100.0,
-                    if l.similarity >= 0.90 {
-                        "near-verbatim; minor differences"
-                    } else {
-                        "REVIEW: source differs from the quote"
-                    }
-                ),
-            ),
-        };
+        let (mark, label) = verdict_heading(l);
         let name = std::path::Path::new(&l.source_path)
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -113,12 +93,20 @@ async fn handle_verify_quote(
         let boxes: Vec<String> = l
             .fragments
             .iter()
-            .map(|f| match f.bbox {
-                Some(b) => format!(
-                    "p{} [{:.0},{:.0},{:.0},{:.0}]",
-                    f.page, b[0], b[1], b[2], b[3]
-                ),
-                None => format!("p{} (no bbox)", f.page),
+            .map(|f| {
+                let chunk_box = match f.bbox {
+                    Some(b) => format!("[{:.0},{:.0},{:.0},{:.0}]", b[0], b[1], b[2], b[3]),
+                    None => "(no bbox)".to_string(),
+                };
+                let tight = match f.tight_bbox {
+                    Some(b) => format!(" tight [{:.0},{:.0},{:.0},{:.0}]", b[0], b[1], b[2], b[3]),
+                    None => String::new(),
+                };
+                let span = match (f.byte_start, f.byte_end) {
+                    (Some(s), Some(e)) => format!(" bytes {s}..{e}"),
+                    _ => " (no offsets: fuzzy)".to_string(),
+                };
+                format!("p{} {chunk_box}{tight}{span}", f.page)
             })
             .collect();
         println!("      {pages}   bbox: {}", boxes.join(" · "));
@@ -132,6 +120,77 @@ async fn handle_verify_quote(
         println!("      source text: \"{shown_span}\"");
     }
     Ok(())
+}
+
+/// The text output's heading of one location: its mark and its verdict. A match that stepped over
+/// display-equation rows is verified, but it is never called a plain exact match: its heading is
+/// its own kind and names the rows.
+fn verdict_heading(l: &QuoteLocation) -> (&'static str, String) {
+    match (l.verdict(), steps_named(&l.steps_over)) {
+        (Verdict::Stepped, Some(rows)) => ("✓", format!("EXACT, STEPPING OVER {rows}")),
+        (Verdict::Fuzzy, _) => (
+            "~",
+            format!(
+                "FUZZY {:.0}% — {}",
+                l.similarity * 100.0,
+                if l.similarity >= 0.90 {
+                    "near-verbatim; minor differences"
+                } else {
+                    "REVIEW: source differs from the quote"
+                }
+            ),
+        ),
+        _ => ("✓", "EXACT MATCH".to_string()),
+    }
+}
+
+/// One location of `docs verify-quote --json`: the report contract a downstream reader parses.
+fn location_json(l: &QuoteLocation) -> serde_json::Value {
+    serde_json::json!({
+        "document_id": l.document_id,
+        "source_path": l.source_path,
+        "page_start": l.page_start,
+        "page_end": l.page_end,
+        "match_kind": if l.match_kind == MatchKind::Exact { "exact" } else { "fuzzy" },
+        // The kind a report prints and totals: "exact", "fuzzy", or "stepped" for an exact
+        // match that stepped over display-equation rows (`steps_over` not empty), which is
+        // verified but never counted as plain exact.
+        "verdict": l.verdict().as_str(),
+        "similarity": l.similarity,
+        "source_span": l.source_span,
+        // sha256 of the verbatim source span (UTF-8 bytes) — the clause row's quote_sha256.
+        "source_span_sha256": archon_docs::hash::sha256_str(&l.source_span),
+        "fragments": l.fragments.iter().map(|f| serde_json::json!({
+            "chunk_id": f.chunk_id,
+            "page": f.page,
+            // "offsets" | "alignment" (fuzzy) | "chunk" (no page-break map)
+            "page_basis": f.page_basis,
+            "page_printed": f.page_printed,
+            "bbox": f.bbox,
+            "coord_space": f.coord_space,
+            // Chunk-local UTF-8 byte span into doc_chunks.content; absent (null) for a
+            // fuzzy match — an approximate alignment has no exact span.
+            "byte_start": f.byte_start,
+            "byte_end": f.byte_end,
+            "offset_semantics": if f.byte_start.is_some() { "utf8-byte" } else { "absent" },
+            "offset_scope": "chunk",
+            "tight_bbox": f.tight_bbox,
+        })).collect::<Vec<_>>(),
+        // The display-equation rows an exact match stepped over, in reading order;
+        // always present, `[]` when the quote was found as the text reads.
+        "steps_over": l.steps_over.iter().map(|e| serde_json::json!({
+            "chunk_id": e.chunk_id,
+            "block_idx": e.block_idx,
+            // Chunk-local UTF-8 byte span of the row in doc_chunks.content.
+            "byte_start": e.byte_start,
+            "byte_end": e.byte_end,
+            "page": e.page,
+            "bbox": e.bbox,
+            "latex": e.latex,
+            // The `\tag{…}` numbers of the LaTeX; `[]` for an unnumbered equation.
+            "tags": e.tags,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 /// Verify chunk-integrity (`chunks_root`) for one or all documents. Recomputes the Merkle-style
@@ -430,13 +489,23 @@ fn resolve_jobs(jobs: &str, yes: bool) -> Result<u32> {
     Ok(n.clamp(1, 16))
 }
 
-async fn handle_ingest(path_str: &str, yes: bool, jobs: Option<&str>) -> Result<()> {
-    let result = handle_ingest_inner(path_str, yes, jobs).await;
+async fn handle_ingest(
+    path_str: &str,
+    yes: bool,
+    jobs: Option<&str>,
+    options: archon_knowledge::pipeline::PipelineOptions,
+) -> Result<()> {
+    let result = handle_ingest_inner(path_str, yes, jobs, options).await;
     archon_docs::vlm::clear_provider_blocking_safe().await;
     result
 }
 
-async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> Result<()> {
+async fn handle_ingest_inner(
+    path_str: &str,
+    yes: bool,
+    jobs: Option<&str>,
+    options: archon_knowledge::pipeline::PipelineOptions,
+) -> Result<()> {
     // Validate the path FIRST — before the (possibly interactive) `--jobs auto` probe/prompt —
     // so a typo'd path errors immediately instead of after the user answers a worker-count prompt.
     let path = PathBuf::from(path_str);
@@ -444,12 +513,11 @@ async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> R
         anyhow::bail!("Path does not exist: {}", path_str);
     }
 
+    // Before the store is opened: a policy that does not load may name another PDF engine than the
+    // default one, so the run stops here instead of storing the default engine's text.
+    let mut policy = crate::command::docs_reprocess::load_policy()?;
     let db = open_db()?;
-    let _ = crate::command::docs_embedding::init_embedding(&db);
-    let mut policy = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| archon_policy::load_effective_policy(&cwd).ok())
-        .unwrap_or_default();
+    pipeline_output::prepare_index(&db, options);
     // `--jobs` overrides the policy's image-enrichment worker count at runtime, resolved
     // BEFORE any ingest work so the probe/prompt happens once up front. When the flag is
     // absent the policy value stands untouched — the zero-regression default (a policy.toml
@@ -484,64 +552,8 @@ async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> R
 
     let vlm_report = vlm_factory::configure_registered_provider_blocking_safe(&policy).await;
 
-    if path.is_dir() {
-        let result = ingest::ingest_directory_with_policy(&db, &path, &policy).await?;
-        println!("Ingested: {} sources", result.sources_registered);
-        if result.sources_skipped_duplicate > 0 {
-            println!("Skipped: {} duplicates", result.sources_skipped_duplicate);
-        }
-        if result.images_skipped > 0 {
-            println!("Skipped OCR: {} image file(s)", result.images_skipped);
-        }
-        if result.image_ocr_completed > 0 {
-            println!("Image OCR: {} image file(s)", result.image_ocr_completed);
-        }
-        if result.vlm_descriptions > 0 {
-            println!(
-                "VLM described: {} image file(s) via {}/{}",
-                result.vlm_descriptions, vlm_report.provider, vlm_report.model
-            );
-        }
-        if result.pdf_embedded_images_extracted > 0 || result.pdf_pages_rendered > 0 {
-            println!(
-                "PDF images: {} embedded extracted, {} skipped by filter, {} rendered page(s)",
-                result.pdf_embedded_images_extracted,
-                result.pdf_embedded_images_skipped_filter,
-                result.pdf_pages_rendered
-            );
-            println!(
-                "PDF image OCR: {} run(s), {} failure(s); VLM failures: {}",
-                result.pdf_image_ocr_runs,
-                result.pdf_image_ocr_failures,
-                result.pdf_image_vlm_failures
-            );
-        }
-        print_vlm_init_warning_if_needed(&vlm_report);
-        // COORD integrity summary: for the re-ingest we must see at a glance that no PDF silently
-        // fell back to bbox-less text. Printed whenever any PDF carried a coordinate verdict.
-        if result.pdf_coord_marker > 0 || result.pdf_coord_none > 0 {
-            println!(
-                "Marker coord: {} doc(s) COORD_MARKER (real bboxes), {} COORD_NONE (text fallback)",
-                result.pdf_coord_marker, result.pdf_coord_none
-            );
-            if result.pdf_coord_none > 0 {
-                println!(
-                    "  WARNING: {} PDF(s) landed in COORD_NONE — those chunks carry NO bboxes.",
-                    result.pdf_coord_none
-                );
-            }
-        }
-        for warning in &result.warnings {
-            println!("Warning: {warning}");
-        }
-        if result.sources_failed > 0 {
-            println!("Failed: {} sources", result.sources_failed);
-            for e in &result.errors {
-                eprintln!("  Error: {e}");
-            }
-        }
-    } else {
-        if is_video_path(&path) {
+    if !path.is_dir() {
+        if archon_docs::ingest::is_video_path(&path) {
             let result = archon_video::ingest::ingest_video(
                 archon_video::ingest::IngestOpts {
                     project_root: std::env::current_dir()?,
@@ -575,73 +587,34 @@ async fn handle_ingest_inner(path_str: &str, yes: bool, jobs: Option<&str>) -> R
                 return Ok(());
             }
         }
-        match ingest::ingest_file_with_policy(&db, &path, &policy).await {
-            Ok(r) if r.pipeline_failed => {
-                println!(
-                    "Registered: {}  (processing failed; document status is Failed)",
-                    r.document_id
-                );
-                print_vlm_init_warning_if_needed(&vlm_report);
-                for warning in &r.warnings {
-                    println!("Warning: {warning}");
-                }
-            }
-            Ok(r) if r.was_new && r.ocr_skipped => {
-                println!("Ingested: {}  (OCR skipped)", r.document_id);
-                print_vlm_init_warning_if_needed(&vlm_report);
-                for warning in &r.warnings {
-                    println!("Warning: {warning}");
-                }
-            }
-            Ok(r) if r.was_new => {
-                println!("Ingested: {}", r.document_id);
-                if let Some(coord) = r.pdf_coord {
-                    println!("Marker coord: {coord}");
-                }
-                if r.vlm_descriptions > 0 {
-                    println!(
-                        "VLM descriptions: {} via {}/{}",
-                        r.vlm_descriptions, vlm_report.provider, vlm_report.model
-                    );
-                }
-                if r.image_embeddings_stored > 0 {
-                    println!("Image embeddings: {}", r.image_embeddings_stored);
-                }
-                if r.pdf_embedded_images_extracted > 0 || r.pdf_pages_rendered > 0 {
-                    println!(
-                        "PDF images: {} embedded extracted, {} skipped by filter, {} rendered page(s)",
-                        r.pdf_embedded_images_extracted,
-                        r.pdf_embedded_images_skipped_filter,
-                        r.pdf_pages_rendered
-                    );
-                    println!(
-                        "PDF image OCR: {} run(s), {} failure(s); VLM failures: {}",
-                        r.pdf_image_ocr_runs, r.pdf_image_ocr_failures, r.pdf_image_vlm_failures
-                    );
-                }
-                print_vlm_init_warning_if_needed(&vlm_report);
-                for warning in &r.warnings {
-                    println!("Warning: {warning}");
-                }
-            }
-            Ok(_) => println!("Skipped: duplicate (same content hash)"),
-            Err(e) => anyhow::bail!("Ingest failed: {e}"),
-        }
     }
 
-    Ok(())
-}
-
-fn is_video_path(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| {
-            matches!(
-                ext.to_ascii_lowercase().as_str(),
-                "mp4" | "mkv" | "mov" | "webm" | "m4v"
-            )
-        })
-        .unwrap_or(false)
+    // The default pipeline: ingest, index with the completion audit, vector-compact, paragraphs,
+    // block sizes, paragraphs under the heading rule, elements (`--defer-index`/`--defer-layers`).
+    let db_path = docs_db_path();
+    let mut on_event = |event: archon_knowledge::pipeline::PipelineEvent<'_>| {
+        use archon_knowledge::pipeline::{IngestOutcome, PipelineEvent};
+        match &event {
+            PipelineEvent::Ingested(IngestOutcome::Directory(result)) => {
+                ingest_output::print_directory(result, &vlm_report)
+            }
+            PipelineEvent::Ingested(IngestOutcome::File(r)) => {
+                ingest_output::print_file(r, &vlm_report)
+            }
+            _ => pipeline_output::print_stage(&event),
+        }
+    };
+    let report = archon_knowledge::pipeline::ingest_path(
+        &db,
+        Some(&db_path),
+        archon_knowledge::pipeline::IngestSource::Path(&path),
+        &policy,
+        options,
+        &mut on_event,
+    )
+    .await
+    .map_err(|e| anyhow::anyhow!("Ingest failed: {e}"))?;
+    pipeline_output::finish(&report)
 }
 
 fn print_vlm_init_warning_if_needed(report: &vlm_factory::VlmProviderInitReport) {
@@ -723,25 +696,48 @@ async fn handle_search_images(query: &str, limit: usize) -> Result<()> {
     }
 }
 
-async fn handle_search(query: &str, mode: &str, debug: bool) -> Result<()> {
+async fn handle_search(query: &str, mode: &str, doc: Option<&str>, debug: bool) -> Result<()> {
+    // Before the store is opened: a policy that does not load may give other weights than the default.
+    let cwd = std::env::current_dir()?;
+    let policy =
+        archon_policy::load_effective_policy(&cwd).map_err(|e| anyhow::anyhow!(e.refusal(&cwd)))?;
     let db = open_db()?;
     let mode = retrieval::SearchMode::parse(mode).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let policy = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| archon_policy::load_effective_policy(&cwd).ok())
-        .unwrap_or_default();
-
-    match retrieval::search_with_policy(&db, query, 10, mode, &policy) {
-        Ok(results) => {
+    if mode != retrieval::SearchMode::Exact {
+        crate::command::docs_vector::print_left_behind_vectors(&db);
+        crate::command::docs_vector::print_missing_vectors(&db);
+    }
+    // --doc is a post-filter: retrieval ranks corpus-wide, then results outside the
+    // pinned document are dropped (the retrieval-contamination rule once several
+    // versions of one work coexist in the store).
+    let over_fetch = if doc.is_some() { 50 } else { 10 };
+    match retrieval::search_with_policy(&db, query, over_fetch, mode, &policy) {
+        Ok(mut results) => {
+            if let Some(d) = doc {
+                results.results.retain(|r| r.document_id == d);
+                results.results.truncate(10);
+            }
             if results.results.is_empty() && results.total_chunks == 0 {
                 println!("No documents indexed. Use 'archon docs ingest <path>' first.");
                 return Ok(());
             }
+            let print_warnings = || {
+                for warning in &results.warnings {
+                    println!("Warning: {warning}");
+                }
+            };
             if results.results.is_empty() {
-                println!(
-                    "No results found. {} chunks stored, {} chunks indexed, but none matched your query.",
-                    results.total_chunks, results.total_indexed_chunks
-                );
+                if let Some(d) = doc {
+                    println!(
+                        "No results within document {d} (corpus-wide hits may exist — rerun without --doc)."
+                    );
+                } else {
+                    println!(
+                        "No results found. {} chunks stored, {} chunks indexed, but none matched your query.",
+                        results.total_chunks, results.total_indexed_chunks
+                    );
+                }
+                print_warnings();
                 return Ok(());
             }
             println!(
@@ -774,19 +770,10 @@ async fn handle_search(query: &str, mode: &str, debug: bool) -> Result<()> {
                     println!("     post-rerank score:   n/a");
                     println!("     final score:         {:.4}", r.score);
                     print_citation_chain(&db, &r.chunk_id)?;
-                    println!(
-                        "     content:  {}",
-                        if r.content.len() > 120 {
-                            format!("{}...", &r.content[..120])
-                        } else {
-                            r.content.clone()
-                        }
-                    );
+                    println!("     content:  {}", debug_content(&r.content));
                 }
             }
-            for warning in &results.warnings {
-                println!("Warning: {warning}");
-            }
+            print_warnings();
             if !debug {
                 println!("\nUse --debug for full content and provenance details.");
             }
@@ -929,4 +916,364 @@ fn print_citation_chain(db: &DbInstance, chunk_id: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// The first 120 bytes of a result's text for `docs search --debug`, cut before a character that
+/// stands across byte 120: a byte slice there would panic.
+fn debug_content(content: &str) -> String {
+    if content.len() <= 120 {
+        return content.to_string();
+    }
+    let mut end = 120;
+    while !content.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &content[..end])
+}
+
+#[cfg(test)]
+mod tests {
+    //! `docs verify-quote` names the equation rows a match steps over (`steps_over`); such a match
+    //! is its own kind, `stepped`, in the JSON's `verdict` and in the text output's heading,
+    //! never a plain exact match. The locations are built by hand with the rows, boxes and LaTeX
+    //! of the crate's stepped-equation test
+    //! (`crates/archon-docs/src/quote_verify_equations_tests.rs`), so no store is opened;
+    //! The crate's stepped-equation tests prove `find_fragment_bboxes` fills them.
+
+    use super::*;
+    use archon_docs::quote_verify::{QuoteFragment, SteppedEquation};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn debug_content_cuts_before_a_character_that_stands_across_byte_120() {
+        // 119 ASCII bytes, then "é" at bytes 119 and 120: byte 120 is inside it.
+        let text = format!("{}é and more", "a".repeat(119));
+        assert_eq!(debug_content(&text), format!("{}...", "a".repeat(119)));
+        let short = "é".repeat(60);
+        assert_eq!(debug_content(&short), short, "120 bytes are printed whole");
+        let ascii = "b".repeat(130);
+        assert_eq!(debug_content(&ascii), format!("{}...", "b".repeat(120)));
+    }
+
+    const EQ43: &str = r"\hat{\mathcal{K}}_{\mathrm{dec}}=\mathbf{W}_{t}^{\top}\left(\mathbf{W}_{c}\mathbf{W}_{c}^{\top}+\lambda\mathbf{I}\right)^{-1}\mathbf{W}_{t} \tag{43}";
+    const EQ44: &str = r"=\mathbf{W}_{t}^{\top}\mathbf{W}_{t}-\mathbf{W}_{t}^{\top}\mathbf{W}_{c}\left(\lambda\mathbf{I}+\mathbf{W}_{c}^{\top}\mathbf{W}_{c}\right)^{-1}\mathbf{W}_{c}^{\top}\mathbf{W}_{t} \tag{44}";
+    const EQ45: &str = r"=\mathcal{K}_{\mathrm{cal}}. \tag{45}";
+    const THUS: &str = "Thus,";
+    const AFTER: &str = "The equivalence between the first and second lines can be obtained by \
+                         the Woodbury matrix identity.";
+    const CHUNK: &str = "chunk-chen-0";
+    const B_BEFORE: [f32; 4] = [47.88, 96.2, 300.0, 117.9];
+    const B_EQ43: [f32; 4] = [62.14, 121.4, 300.0, 146.3];
+    const B_EQ44: [f32; 4] = [72.91, 149.0, 300.0, 174.8];
+    const B_EQ45: [f32; 4] = [72.91, 177.5, 300.0, 197.04];
+    const B_AFTER: [f32; 4] = [47.88, 200.3, 300.0, 233.6];
+
+    const LOCATION_KEYS: [&str; 11] = [
+        "document_id",
+        "fragments",
+        "match_kind",
+        "page_end",
+        "page_start",
+        "similarity",
+        "source_path",
+        "source_span",
+        "source_span_sha256",
+        "steps_over",
+        "verdict",
+    ];
+    const STEP_KEYS: [&str; 8] = [
+        "bbox",
+        "block_idx",
+        "byte_end",
+        "byte_start",
+        "chunk_id",
+        "latex",
+        "page",
+        "tags",
+    ];
+
+    fn fragment(page: u32, span: Option<(usize, usize)>, tight: Option<[f32; 4]>) -> QuoteFragment {
+        QuoteFragment {
+            chunk_id: CHUNK.to_string(),
+            page,
+            page_basis: if span.is_some() {
+                "offsets"
+            } else {
+                "alignment"
+            },
+            bbox: Some([47.88, 96.2, 300.0, 233.6]),
+            coord_space: "pdf-native".to_string(),
+            byte_start: span.map(|s| s.0),
+            byte_end: span.map(|s| s.1),
+            tight_bbox: tight,
+            page_printed: None,
+        }
+    }
+
+    fn equation(
+        block_idx: u32,
+        at: usize,
+        latex: &str,
+        page: u32,
+        bbox: [f32; 4],
+    ) -> SteppedEquation {
+        let mut tags = Vec::new();
+        let mut rest = latex;
+        while let Some(i) = rest.find(r"\tag{") {
+            let arg = &rest[i + 5..];
+            let end = arg.find('}').unwrap();
+            tags.push(arg[..end].to_string());
+            rest = &arg[end..];
+        }
+        SteppedEquation {
+            chunk_id: CHUNK.to_string(),
+            block_idx,
+            byte_start: at,
+            byte_end: at + latex.len(),
+            page,
+            bbox,
+            latex: latex.to_string(),
+            tags,
+        }
+    }
+
+    fn location(
+        match_kind: MatchKind,
+        source_span: &str,
+        fragments: Vec<QuoteFragment>,
+        steps_over: Vec<SteppedEquation>,
+    ) -> QuoteLocation {
+        let page_start = fragments.iter().map(|f| f.page).min().unwrap();
+        let page_end = fragments.iter().map(|f| f.page).max().unwrap();
+        QuoteLocation {
+            document_id: "doc-chen".to_string(),
+            source_path: "./papers/chen-2022.pdf".to_string(),
+            page_start,
+            page_end,
+            similarity: if match_kind == MatchKind::Exact {
+                1.0
+            } else {
+                0.952
+            },
+            match_kind,
+            source_span: source_span.to_string(),
+            fragments,
+            steps_over,
+        }
+    }
+
+    /// The stored chunk of the sample page: 'Thus,', (43)-(45) a row each, 'The equivalence …'.
+    fn chen_p19() -> (String, QuoteLocation) {
+        let content = format!("{THUS}\n{EQ43}\n{EQ44}\n{EQ45}\n{AFTER}");
+        let at = |s: &str| content.find(s).unwrap();
+        let after = at(AFTER);
+        let loc = location(
+            MatchKind::Exact,
+            &format!("{THUS}\n{AFTER}"),
+            vec![
+                fragment(19, Some((0, THUS.len())), Some(B_BEFORE)),
+                fragment(19, Some((after, after + AFTER.len())), Some(B_AFTER)),
+            ],
+            vec![
+                equation(1, at(EQ43), EQ43, 19, B_EQ43),
+                equation(2, at(EQ44), EQ44, 19, B_EQ44),
+                equation(3, at(EQ45), EQ45, 19, B_EQ45),
+            ],
+        );
+        (content, loc)
+    }
+
+    fn keys(v: &Value) -> Vec<&str> {
+        let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        k.sort_unstable();
+        k
+    }
+
+    #[test]
+    fn verify_quote_json_lists_each_equation_row_a_match_steps_over() {
+        let (content, loc) = chen_p19();
+        let v = location_json(&loc);
+        assert_eq!(keys(&v), LOCATION_KEYS);
+        let steps = v["steps_over"].as_array().unwrap();
+        assert_eq!(steps.len(), 3);
+        for (s, (idx, latex, bbox, tag)) in steps.iter().zip([
+            (1, EQ43, B_EQ43, "43"),
+            (2, EQ44, B_EQ44, "44"),
+            (3, EQ45, B_EQ45, "45"),
+        ]) {
+            assert_eq!(keys(s), STEP_KEYS);
+            assert_eq!(s["chunk_id"], CHUNK);
+            assert_eq!(s["block_idx"], idx);
+            assert_eq!(s["page"], 19);
+            assert_eq!(s["latex"], latex);
+            assert_eq!(s["tags"], json!([tag]));
+            let box_: [f32; 4] = serde_json::from_value(s["bbox"].clone()).unwrap();
+            assert_eq!(box_, bbox);
+            // the offsets slice the row's LaTeX out of the stored chunk
+            let (a, b) = (
+                s["byte_start"].as_u64().unwrap() as usize,
+                s["byte_end"].as_u64().unwrap() as usize,
+            );
+            assert_eq!(&content[a..b], latex);
+        }
+        // one fragment per prose piece; their slices joined with '\n' are source_span
+        let frags = v["fragments"].as_array().unwrap();
+        let pieces: Vec<&str> = frags
+            .iter()
+            .map(|f| {
+                let a = f["byte_start"].as_u64().unwrap() as usize;
+                &content[a..f["byte_end"].as_u64().unwrap() as usize]
+            })
+            .collect();
+        assert_eq!(pieces, [THUS, AFTER]);
+        assert_eq!(v["source_span"], pieces.join("\n"));
+        // The words are verbatim (match_kind), the verdict is a kind of its own
+        assert_eq!(v["match_kind"], "exact");
+        assert_eq!(v["verdict"], "stepped");
+    }
+
+    #[test]
+    fn verify_quote_text_heads_a_stepped_match_with_its_own_kind_and_the_rows() {
+        let (_, loc) = chen_p19();
+        assert_eq!(
+            verdict_heading(&loc),
+            (
+                "✓",
+                "EXACT, STEPPING OVER (43), (44), (45) on p19".to_string()
+            )
+        );
+        assert_eq!(
+            steps_named(&loc.steps_over).as_deref(),
+            Some("(43), (44), (45) on p19")
+        );
+    }
+
+    #[test]
+    fn verify_quote_json_has_an_empty_steps_over_when_nothing_was_stepped_over() {
+        // exact as the text reads: one fragment, the key present and empty
+        let exact = location(
+            MatchKind::Exact,
+            AFTER,
+            vec![fragment(19, Some((10, 10 + AFTER.len())), Some(B_AFTER))],
+            Vec::new(),
+        );
+        // fuzzy: no offsets, nothing stepped over (stepping happens only on an exact reading)
+        let fuzzy = location(
+            MatchKind::Fuzzy,
+            "the whole best chunk",
+            vec![fragment(19, None, None)],
+            Vec::new(),
+        );
+        let headings = [
+            ("✓", "EXACT MATCH".to_string()),
+            (
+                "~",
+                "FUZZY 95% — near-verbatim; minor differences".to_string(),
+            ),
+        ];
+        for ((loc, kind), heading) in [(exact, "exact"), (fuzzy, "fuzzy")]
+            .into_iter()
+            .zip(headings)
+        {
+            let v = location_json(&loc);
+            assert_eq!(keys(&v), LOCATION_KEYS, "{kind}");
+            assert_eq!(v["match_kind"], kind);
+            assert_eq!(
+                v["verdict"], kind,
+                "{kind}: nothing stepped over, the kind is the match's"
+            );
+            assert_eq!(
+                v["steps_over"],
+                json!([]),
+                "{kind}: the key is always there"
+            );
+            assert!(steps_named(&loc.steps_over).is_none(), "{kind}: no rows");
+            assert_eq!(verdict_heading(&loc), heading, "{kind}");
+        }
+        let v = location_json(&location(
+            MatchKind::Fuzzy,
+            "x",
+            vec![fragment(19, None, None)],
+            Vec::new(),
+        ));
+        let f = &v["fragments"][0];
+        assert_eq!(
+            (&f["byte_start"], &f["byte_end"]),
+            (&Value::Null, &Value::Null)
+        );
+        assert_eq!(f["offset_semantics"], "absent");
+    }
+
+    #[test]
+    fn verify_quote_names_an_unnumbered_equation_by_its_page_and_box() {
+        let latex = r"\mathcal{L}=\sum_{i}\ell_{i}";
+        let e = equation(4, 120, latex, 7, [72.91, 177.62, 300.0, 197.04]);
+        assert!(e.tags.is_empty());
+        let loc = location(
+            MatchKind::Exact,
+            "a\nb",
+            vec![
+                fragment(7, Some((100, 101)), None),
+                fragment(7, Some((150, 151)), None),
+            ],
+            vec![e],
+        );
+        let v = location_json(&loc);
+        assert_eq!(v["steps_over"][0]["tags"], json!([]));
+        assert_eq!(v["steps_over"][0]["latex"], latex);
+        assert_eq!(v["verdict"], "stepped");
+        assert_eq!(
+            verdict_heading(&loc).1,
+            "EXACT, STEPPING OVER unnumbered equation [73,178,300,197] on p7"
+        );
+    }
+
+    #[test]
+    fn verify_quote_names_stacked_equations_in_reading_order_page_by_page() {
+        // two stacked rows on p5 between three prose pieces
+        let two = [
+            equation(
+                1,
+                30,
+                r"\mathcal{L}_{g}=\frac{1}{N}\sum_{i} \tag{1}",
+                5,
+                B_EQ43,
+            ),
+            equation(
+                3,
+                120,
+                r"\hat{\mathbf{g}}_{i}=f_{\theta}(\mathbf{I}_{i}) \tag{2}",
+                5,
+                B_EQ44,
+            ),
+        ];
+        assert_eq!(steps_named(&two).as_deref(), Some("(1), (2) on p5"));
+        // an aligned display numbering two rows, then a numbered and an unnumbered row on the
+        // next page
+        let pages = [
+            equation(2, 40, r"a=b \tag{51} \\ c=d \tag{52}", 19, B_EQ43),
+            equation(0, 0, r"e=f \tag{53}", 20, B_EQ44),
+            equation(1, 20, "g=h", 20, [72.91, 177.62, 300.0, 197.04]),
+        ];
+        assert_eq!(
+            steps_named(&pages).as_deref(),
+            Some("(51), (52) on p19; (53), unnumbered equation [73,178,300,197] on p20")
+        );
+        let v = location_json(&location(
+            MatchKind::Exact,
+            "a\nb",
+            vec![
+                fragment(19, Some((0, 1)), None),
+                fragment(20, Some((30, 31)), None),
+            ],
+            pages.to_vec(),
+        ));
+        let tags: Vec<&Value> = v["steps_over"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| &s["tags"])
+            .collect();
+        assert_eq!(tags, [&json!(["51", "52"]), &json!(["53"]), &json!([])]);
+    }
 }

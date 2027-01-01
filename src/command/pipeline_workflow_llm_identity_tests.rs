@@ -171,6 +171,8 @@ fn unknown_or_secret_bearing_routes_have_no_reusable_identity() {
     }
 }
 
+// build.rs's fingerprint source, compiled into each test module that checks it.
+#[allow(clippy::duplicate_mod)]
 #[path = "../../build_fingerprint.rs"]
 mod build_fingerprint;
 

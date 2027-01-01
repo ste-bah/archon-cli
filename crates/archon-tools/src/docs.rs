@@ -363,6 +363,29 @@ mod tests {
         assert!(DOC_TOOL_NAMES.contains(&"DocModelStatus"));
     }
 
+    /// Entry-point parity for the `DocIngest` tool: it spawns the binary through
+    /// `evidence_cli::run_archon`, so a test cannot hand it an embedding provider and check the
+    /// store; what it pins instead is the argument vector the tool spawns. `docs ingest <path>`
+    /// reaches `archon_knowledge::pipeline::ingest_path` in the binary (proved by its
+    /// `entry_point_parity` tests). The tool takes one input, `path`, so no input can add a
+    /// flag; a flag added to the vector, an opt-out included, fails this.
+    #[test]
+    fn entry_point_parity_doc_ingest_spawns_docs_ingest_without_an_opt_out() {
+        let args = ingest_args(&json!({ "path": "papers/a.pdf" })).unwrap();
+        assert_eq!(args, vec!["docs", "ingest", "papers/a.pdf"]);
+        let schema = DocIngest.input_schema();
+        let inputs: Vec<&String> = schema["properties"]
+            .as_object()
+            .expect("an object schema")
+            .keys()
+            .collect();
+        assert_eq!(
+            inputs,
+            vec!["path"],
+            "DocIngest takes the path and nothing else"
+        );
+    }
+
     #[test]
     fn test_doc_search_defaults_to_hybrid() {
         let args = search_args(&json!({ "query": "needle" })).unwrap();

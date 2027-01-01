@@ -73,6 +73,8 @@ Inventory: 50 coding agents in `crates/archon-pipeline/src/coding/agents.rs::AGE
 
 **MCP (external only):** stdio / WebSocket / HTTP-streamable, configured in `.mcp.json` (workspace or `~/.config/archon/`). Common: `serena` (code nav), `perplexity` (web search + citations), `filesystem`, `github`, `puppeteer`, `postgres`. Memory and LEANN are built in, never MCP.
 
+**PDF evidence (`archon docs`, `archon corpus-index`):** `archon docs ingest -y <folder>` runs the whole pipeline. `archon docs verify-quote "<text>"` returns the document, page and box of a quote; run it before you cite a PDF verbatim, and read `found` from `--json`, not the exit code. `archon corpus-index dump-paragraphs` and `dump-elements` list the paragraphs, tables and figures. Walkthrough: [`docs/ingestion/pipeline.md`](docs/ingestion/pipeline.md).
+
 **File organisation:** never write scratch/test/working files to repo root. Use `/src`, `/crates/<crate>/src`, `/crates/<crate>/tests`, `/docs` (all user-facing `.md` here), `/scripts`, `/examples`, `/project-tasks`, `/project-work` (gitignored), `<workdir>/.archon/`. Root `.md` only for README / ARCHON / LICENSE / CHANGELOG.
 
 ---

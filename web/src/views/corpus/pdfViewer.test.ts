@@ -48,11 +48,24 @@ describe("pdf viewer security options", () => {
 
   it("never renders the annotation layer that dispatches document JavaScript", () => {
     const canvas = document.createElement("canvas");
-    const viewport = { width: 200, height: 300 };
+    const viewport = {
+      width: 200,
+      height: 300,
+      convertToViewportPoint: (x: number, y: number) => [x, y],
+    };
     const render = vi.fn((_options: Record<string, unknown>) => ({
       promise: Promise.resolve(),
     }));
-    const page = { getViewport: vi.fn(() => viewport), render };
+    // A page as the patched worker reports it: the renderer lays the page out
+    // on its media box and refuses a page that has none.
+    const page = {
+      pageNumber: 1,
+      rotate: 0,
+      view: [0, 0, 200, 300],
+      _pageInfo: { mediaBox: [0, 0, 200, 300] },
+      getViewport: vi.fn(() => viewport),
+      render,
+    };
 
     renderPdfPage(page as never, canvas, 1.25);
 

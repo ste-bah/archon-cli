@@ -250,7 +250,7 @@ pub(crate) async fn resume_generated_v2_workflow_with_limits(
         archon_config,
     )
     .await;
-    fold_run_topology(cwd, store, &run_id, &task, learning).await;
+    fold_run_topology(cwd, store, run_id, &task, learning).await;
     result.map(Some)
 }
 

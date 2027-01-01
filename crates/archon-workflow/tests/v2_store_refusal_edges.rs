@@ -178,7 +178,7 @@ fn a_refused_candidate_still_warns_next_to_silent_notes() {
     let fifo = run.call_dir.join("superseded/planted.json");
     mkfifo(&fifo);
     let v2 = run.v2.clone();
-    let ((superseded, _), warnings) = bounded(&[fifo.clone()], move || fan_out(&v2));
+    let ((superseded, _), warnings) = bounded(std::slice::from_ref(&fifo), move || fan_out(&v2));
     assert_eq!(superseded, 1);
     assert!(warnings.name(&fifo), "{:?}", warnings.lines());
     assert!(!warnings.name(&note), "{:?}", warnings.lines());
@@ -192,7 +192,9 @@ fn a_refused_archive_entry_warns_once_over_many_fan_outs() {
     let fifo = run.call_dir.join("superseded/planted.json");
     mkfifo(&fifo);
     let v2 = run.v2.clone();
-    let (_, warnings) = bounded(&[fifo.clone()], move || (0..4).map(|_| fan_out(&v2)).last());
+    let (_, warnings) = bounded(std::slice::from_ref(&fifo), move || {
+        (0..4).map(|_| fan_out(&v2)).next_back()
+    });
     assert_eq!(warnings.count(&fifo), 1, "{:?}", warnings.lines());
 }
 
@@ -207,7 +209,7 @@ fn each_refused_path_warns_once_and_none_is_lost() {
     let link = archive.join("outside.json");
     symlink(&outside, &link).unwrap();
     let v2 = run.v2.clone();
-    let (_, warnings) = bounded(&[], move || (0..3).map(|_| fan_out(&v2)).last());
+    let (_, warnings) = bounded(&[], move || (0..3).map(|_| fan_out(&v2)).next_back());
     assert_eq!(warnings.count(&big), 1, "{:?}", warnings.lines());
     assert_eq!(warnings.count(&link), 1, "{:?}", warnings.lines());
 }
@@ -223,7 +225,7 @@ fn a_refused_history_entry_warns_once_over_many_lookups() {
     let fifo = history.join("planted.json");
     mkfifo(&fifo);
     let reader = v2.clone();
-    let (attempts, warnings) = bounded(&[fifo.clone()], move || {
+    let (attempts, warnings) = bounded(std::slice::from_ref(&fifo), move || {
         (0..3)
             .map(|_| reader.next_attempt("call-x").map_err(|e| e.to_string()))
             .collect::<Result<Vec<_>, _>>()

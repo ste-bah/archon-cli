@@ -28,10 +28,10 @@ impl Workspace {
             let before = names.len();
             for facts in self.facts.values() {
                 for import in &facts.uses {
-                    if import.path.last().is_some_and(|name| names.contains(name)) {
-                        if let Some(alias) = &import.alias {
-                            names.insert(alias.clone());
-                        }
+                    if import.path.last().is_some_and(|name| names.contains(name))
+                        && let Some(alias) = &import.alias
+                    {
+                        names.insert(alias.clone());
                     }
                 }
             }

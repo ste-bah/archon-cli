@@ -26,6 +26,7 @@ fn write_test_vectors(store: &DocVectorStore, provider: &str, rows: &[(&str, &[f
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn persisted_snapshot_returns_nearest_chunk() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -45,6 +46,7 @@ fn persisted_snapshot_returns_nearest_chunk() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn missing_manifest_uses_in_memory_fallback() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -59,6 +61,7 @@ fn missing_manifest_uses_in_memory_fallback() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn stale_vector_count_uses_in_memory_fallback_and_sees_new_data() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -75,6 +78,7 @@ fn stale_vector_count_uses_in_memory_fallback_and_sees_new_data() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn same_key_replacement_uses_in_memory_fallback() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -92,6 +96,7 @@ fn same_key_replacement_uses_in_memory_fallback() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn old_manifest_without_generation_is_compatible_but_stale() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -133,6 +138,7 @@ fn fixed_second_produces_unique_snapshot_basenames() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn publishing_new_snapshot_removes_superseded_dump_files() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -182,6 +188,7 @@ fn publishing_new_snapshot_removes_superseded_dump_files() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn corrupt_current_dump_returns_error() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -204,6 +211,7 @@ fn corrupt_current_dump_returns_error() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn provider_or_dimension_mismatch_uses_in_memory_fallback() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -228,6 +236,7 @@ fn provider_or_dimension_mismatch_uses_in_memory_fallback() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn persisted_search_uses_direct_reverse_identifiers() {
     let _lock = persisted_hnsw_test_lock();
     persisted_hnsw::clear();
@@ -249,6 +258,7 @@ fn persisted_search_uses_direct_reverse_identifiers() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn different_snapshot_identities_remain_cached() {
     let _lock = persisted_hnsw_test_lock();
     persisted_hnsw::clear();
@@ -277,6 +287,7 @@ fn different_snapshot_identities_remain_cached() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn stale_provider_does_not_evict_other_cached_snapshot() {
     let _lock = persisted_hnsw_test_lock();
     persisted_hnsw::clear();
@@ -307,6 +318,7 @@ fn stale_provider_does_not_evict_other_cached_snapshot() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn legacy_forward_identifiers_are_migrated_once() {
     let _lock = persisted_hnsw_test_lock();
     persisted_hnsw::clear();
@@ -330,6 +342,7 @@ fn legacy_forward_identifiers_are_migrated_once() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn first_post_upgrade_write_migrates_all_legacy_identifiers() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -354,6 +367,7 @@ fn first_post_upgrade_write_migrates_all_legacy_identifiers() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn missing_identifier_for_persisted_hit_returns_error() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -373,6 +387,7 @@ fn missing_identifier_for_persisted_hit_returns_error() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn stale_manifest_clears_persisted_snapshot_cache() {
     let _lock = persisted_hnsw_test_lock();
     persisted_hnsw::clear();
@@ -399,6 +414,7 @@ fn stale_manifest_clears_persisted_snapshot_cache() {
 }
 
 #[test]
+#[serial_test::serial(docs_global_state)]
 fn persisted_search_holds_snapshot_fence_until_result_is_ready() {
     let _lock = persisted_hnsw_test_lock();
     let temp = tempfile::tempdir().unwrap();

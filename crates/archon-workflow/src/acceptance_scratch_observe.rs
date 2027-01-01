@@ -379,10 +379,10 @@ pub async fn observe_commands_hooked(
         });
     }
     result.teardown_verified = cleanup.is_ok() || cleanup_attributed;
-    if let Some(e) = &result.cleanup_error {
-        if !cleanup_attributed {
-            result.operational_errors.push(e.clone());
-        }
+    if let Some(e) = &result.cleanup_error
+        && !cleanup_attributed
+    {
+        result.operational_errors.push(e.clone());
     }
     let audit = control::Control::new(
         policy.timeout_secs,
@@ -459,10 +459,11 @@ pub async fn observe_commands_hooked(
     let path = evidence.join("observation.json");
     std::fs::write(&path, serde_json::to_vec_pretty(&result)?)
         .map_err(|e| WorkflowError::io(&path, e))?;
-    if result.teardown_verified && result.live_roots_unchanged {
-        if let Some(error) = setup_error {
-            return Err(error);
-        }
+    if result.teardown_verified
+        && result.live_roots_unchanged
+        && let Some(error) = setup_error
+    {
+        return Err(error);
     }
     Ok(result)
 }

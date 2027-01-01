@@ -35,10 +35,15 @@
 //! - [`tui_capture`] — `FrameBuffer`, `AppLike`, `DummyApp`, and
 //!   `render_frame_to_string` for insta-based TUI snapshot tests
 //!   (phase-4 REQ-FOR-D4 modularization safety net).
+//! - [`pdf_test_gate`] — one rule for the PDF tests of `archon-docs`, `archon-knowledge` and the
+//!   binary on a host without poppler, Python or the hybrid packages: skip by name, or fail where
+//!   the runner declares the tools (`ARCHON_TEST_REQUIRE_PDF_TOOLS`,
+//!   `ARCHON_TEST_REQUIRE_PDF_PACKAGES`).
 
 pub mod fixtures;
 pub mod live_process;
 pub mod memory;
+pub mod pdf_test_gate;
 pub mod provider;
 pub mod tempdir;
 pub mod tui_capture;

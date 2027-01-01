@@ -37,11 +37,13 @@ const DOCS_SUBCOMMANDS: &[&str] = &[
     "index-cancel",
     "index-daemon",
     "vector-status",
+    "vector-prune",
     "vector-migrate",
     "vector-compact",
     "model-status",
     "verify-quote",
     "verify-integrity",
+    "doctor",
 ];
 
 pub(crate) struct DocsViewHandler;
@@ -79,7 +81,8 @@ impl CommandHandler for DocsViewHandler {
             "ingest" | "reprocess" | "delete" | "search" | "search-images" | "compile"
             | "answer" | "export" | "index" | "index-retry-failed" | "index-pause"
             | "index-resume" | "index-cancel" | "index-daemon" | "vector-status"
-            | "vector-migrate" | "vector-compact" | "verify-quote" | "verify-integrity" => {
+            | "vector-prune" | "vector-migrate" | "vector-compact" | "verify-quote"
+            | "verify-integrity" | "doctor" => {
                 crate::command::cli_mirror::spawn_cli_mirror(ctx, "docs", args)
             }
             "index-status" => emit_docs_db(ctx, render_docs_index_status),
@@ -203,7 +206,7 @@ fn emit(ctx: &mut CommandContext, msg: String) -> Result<()> {
 
 fn docs_usage() -> String {
     format!(
-        "/docs subcommands: {}\n\nUsage:\n  /docs open\n  /docs ingest <path>\n  /docs reprocess <document-id-or-path-prefix> [--defer-index]\n  /docs delete <document-id-or-path-prefix> [--yes]\n  /docs list\n  /docs status\n  /docs show <document-id>\n  /docs inspect <document-id>\n  /docs chunks <document-id>\n  /docs search <query> [--mode hybrid|exact|semantic] [--debug]\n  /docs search-images <description> [--limit <n>]\n  /docs answer <question>\n  /docs provenance <chunk-or-artifact-id>\n  /docs index [--all] [--document <id>] [--batch-size <n>] [--limit <n>]\n  /docs index-status\n  /docs index-retry-failed [--limit <n>]\n  /docs index-pause|index-resume|index-cancel <job-id>\n  /docs index-daemon start|stop|status\n  /docs vector-status\n  /docs vector-migrate [--limit <n>] [--batch-size <n>] [--after <chunk-id>]\n  /docs vector-compact [--provider <name>] [--dimension <n>] [--limit <n>]\n  /docs model-status\n  /docs verify-quote <quote> [--doc <id>] [--limit <n>] [--json]\n  /docs verify-integrity [--doc <id>] [--json]\n",
+        "/docs subcommands: {}\n\nUsage:\n  /docs open\n  /docs ingest <path>\n  /docs reprocess <document-id-or-path-prefix> [--defer-index]\n  /docs delete <document-id-or-path-prefix> [--yes]\n  /docs list\n  /docs status\n  /docs show <document-id>\n  /docs inspect <document-id>\n  /docs chunks <document-id>\n  /docs search <query> [--mode hybrid|exact|semantic] [--debug]\n  /docs search-images <description> [--limit <n>]\n  /docs answer <question>\n  /docs provenance <chunk-or-artifact-id>\n  /docs index [--all] [--document <id>] [--batch-size <n>] [--limit <n>]\n  /docs index-status\n  /docs index-retry-failed [--limit <n>]\n  /docs index-pause|index-resume|index-cancel <job-id>\n  /docs index-daemon start|stop|status\n  /docs vector-status\n  /docs vector-prune [--yes]\n  /docs vector-migrate [--limit <n>] [--batch-size <n>] [--after <chunk-id>]\n  /docs vector-compact [--provider <name>] [--dimension <n>] [--limit <n>]\n  /docs model-status\n  /docs verify-quote <quote> [--doc <id>] [--limit <n>] [--json]\n  /docs verify-integrity [--doc <id>] [--json]\n",
         DOCS_SUBCOMMANDS.join(", ")
     )
 }

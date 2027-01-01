@@ -233,7 +233,7 @@ impl VertexProvider {
         let resp = self
             .http
             .post(url)
-            .bearer_auth(&access_token)
+            .bearer_auth(access_token)
             .json(&body)
             .send()
             .await

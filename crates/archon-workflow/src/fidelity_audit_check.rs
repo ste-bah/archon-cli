@@ -128,7 +128,7 @@ fn verbatim(
             format!("{what} quotes nothing from the task in `{key}`"),
         ));
     }
-    if !quote_occurrences(&task.text, quote).is_some_and(|count| count > 0) {
+    if quote_occurrences(&task.text, quote).is_none_or(|count| count == 0) {
         return Err((
             RefusalKind::NotVerbatim(key),
             format!(
@@ -165,7 +165,7 @@ fn anchored(what: &str, quote: &str, task: &ClaimingTask) -> Result<(), (Refusal
         ));
     }
     for region in [Region::Fence, Region::Comment, Region::Heading] {
-        if !quote_occurrences(&masked(&task.text, region), quote).is_some_and(|count| count > 0) {
+        if quote_occurrences(&masked(&task.text, region), quote).is_none_or(|count| count == 0) {
             return weak(format!(
                 "{what} quotes text in `supporting_text` that lies in or across {} of task '{}'; quote the task's prose",
                 region.name(),

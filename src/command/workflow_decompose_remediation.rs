@@ -12,15 +12,13 @@ pub(crate) fn resume_author_scope(
 ) -> Result<crate::command::workflow_task_set::reauthor::AuthorScope> {
     let build_cache =
         crate::command::workflow_task_set::reauthor::site_uses_build_cache(project_root, task_root);
-    Ok(
-        crate::command::workflow_task_set::reauthor::AuthorScope::for_task_set(
-            project_root,
-            task_root,
-            prd_path,
-            build_cache,
-        )
-        .map_err(anyhow::Error::msg)?,
+    crate::command::workflow_task_set::reauthor::AuthorScope::for_task_set(
+        project_root,
+        task_root,
+        prd_path,
+        build_cache,
     )
+    .map_err(anyhow::Error::msg)
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -302,8 +300,7 @@ pub(crate) fn prepare(
     let consumed_ids = match std::fs::read_to_string(&consumed_path) {
         Ok(text) => resolved::resolved_rows(&text, &consumed_path)?
             .into_iter()
-            .map(|row| row["report_id"].as_str().map(str::to_string))
-            .flatten()
+            .filter_map(|row| row["report_id"].as_str().map(str::to_string))
             .collect::<std::collections::BTreeSet<_>>(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Default::default(),
         Err(error) => {
@@ -311,9 +308,9 @@ pub(crate) fn prepare(
         }
     };
     if consumed_ids.is_empty()
-        && !latest
+        && latest
             .as_ref()
-            .is_some_and(|report| report.outcome == "needs_remediation")
+            .is_none_or(|report| report.outcome != "needs_remediation")
     {
         arguments["forceBodySubjects"] = serde_json::json!([]);
         return Ok(None);
@@ -372,13 +369,18 @@ pub(crate) fn prepare(
         }
     }
     let mut pending = None;
-    if let Some(latest) = latest.filter(|latest| latest.outcome == "needs_remediation") {
-        if !consumed_ids.contains(&latest.id) {
-            let ledger = read(run_dir, &latest.id)?.ok_or_else(|| anyhow!("latest reverify report {} needs remediation but its matching ledger is missing", latest.id))?;
-            validate_subjects(run_dir, &ledger, &task_ids, &check_ids)?;
-            selected.extend(ledger.subjects.iter().cloned());
-            pending = Some(ledger);
-        }
+    if let Some(latest) = latest.filter(|latest| latest.outcome == "needs_remediation")
+        && !consumed_ids.contains(&latest.id)
+    {
+        let ledger = read(run_dir, &latest.id)?.ok_or_else(|| {
+            anyhow!(
+                "latest reverify report {} needs remediation but its matching ledger is missing",
+                latest.id
+            )
+        })?;
+        validate_subjects(run_dir, &ledger, &task_ids, &check_ids)?;
+        selected.extend(ledger.subjects.iter().cloned());
+        pending = Some(ledger);
     }
     selected = deduplicate_subjects(selected);
     let selected_is_empty = selected.is_empty();
@@ -434,10 +436,10 @@ pub(crate) fn finish_resume(
     plan: Option<ResumePlan>,
     result: String,
 ) -> Result<String> {
-    if let Some(plan) = plan {
-        if let Some(pending) = plan.pending {
-            append_consumed(run_dir, &pending)?;
-        }
+    if let Some(plan) = plan
+        && let Some(pending) = plan.pending
+    {
+        append_consumed(run_dir, &pending)?;
     }
     Ok(result)
 }

@@ -48,6 +48,23 @@ impl StageRunOutput {
     }
 }
 
+#[async_trait]
+pub trait WorkflowStageRunner: Send + Sync + WriteBoundaryProbe {
+    async fn run_stage(&self, request: StageRunRequest) -> WorkflowResult<StageRunOutput>;
+
+    /// Maximum number of stages this runner can execute concurrently, when the
+    /// runner is backed by a bounded resource (e.g. a subagent manager with a
+    /// hard concurrency cap that *rejects* — rather than queues — overflow).
+    ///
+    /// Fan-out scheduling clamps its semaphore width to this value so the
+    /// number of in-flight items never exceeds what the runner can accept.
+    /// Returning `None` (the default) means "no runner-imposed limit"; only the
+    /// spec/policy `max_parallelism` applies.
+    fn max_concurrency(&self) -> Option<usize> {
+        None
+    }
+}
+
 #[cfg(test)]
 mod usage_serialization_tests {
     use super::StageRunOutput;
@@ -89,22 +106,5 @@ mod usage_serialization_tests {
         assert_eq!(missing.tokens_in, None);
         assert_eq!(missing.tokens_out, None);
         assert_eq!(missing.cost_usd, None);
-    }
-}
-
-#[async_trait]
-pub trait WorkflowStageRunner: Send + Sync + WriteBoundaryProbe {
-    async fn run_stage(&self, request: StageRunRequest) -> WorkflowResult<StageRunOutput>;
-
-    /// Maximum number of stages this runner can execute concurrently, when the
-    /// runner is backed by a bounded resource (e.g. a subagent manager with a
-    /// hard concurrency cap that *rejects* — rather than queues — overflow).
-    ///
-    /// Fan-out scheduling clamps its semaphore width to this value so the
-    /// number of in-flight items never exceeds what the runner can accept.
-    /// Returning `None` (the default) means "no runner-imposed limit"; only the
-    /// spec/policy `max_parallelism` applies.
-    fn max_concurrency(&self) -> Option<usize> {
-        None
     }
 }

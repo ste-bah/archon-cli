@@ -156,7 +156,7 @@ Three local layers:
   → `python3`. So rapidocr must live on whichever that resolves to. If your marker
   venv is `~/.venv-marker`, either set
   `ARCHON_RAPIDOCR_PYTHON=~/.venv-marker/bin/python` **or** symlink
-  `ln -s ~/.venv-marker ~/.archon-marker-venv`.
+  `ln -s ~/.venv-marker ~/.archon-marker-venv`. Packages of `pip install --user` are not seen.
 - **tesseract** (optional) — `tesseract-ocr` (apt) / `tesseract` (brew). Gated by
   `[policy.workers] ocr`.
 
@@ -171,6 +171,10 @@ Template: `.archon/policy.example.toml` (safe to commit); your real
 > `[policy.workers] vlm` must be `allow-local` **in addition to**
 > `[policy.docs.vlm] enabled = true` — a `deny` there silently overrides the VLM.
 
+`marker_sidecar` and `marker_python` name programs, so they belong in
+`~/.archon/policy.toml`; a workspace policy that has them stops the ingest
+([why](../policy.md#settings-that-name-a-program)).
+
 Minimal working block (CUDA host, warm Marker server + Ollama VLM):
 ```toml
 [policy.workers]
@@ -183,9 +187,10 @@ web_fetch = "allow-local"
 extract_embedded_images = true
 scan_detector = "union"
 image_enrichment_workers = 1
-marker_sidecar = "/ABS/PATH/archon-cli/scripts/archon_marker_sidecar.py"
-marker_python  = "/home/you/.venv-marker/bin/python3.11"
 marker_url     = "http://127.0.0.1:8010"   # persistent server; overrides sidecar
+# Without a server, in ~/.archon/policy.toml:
+#   marker_sidecar = "/ABS/PATH/archon-cli/scripts/archon_marker_sidecar.py"
+#   marker_python  = "/home/you/.venv-marker/bin/python3.11"
 # marker_device = "auto"
 # marker_memory_budget_mb = 6000
 

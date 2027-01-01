@@ -87,32 +87,30 @@ pub(crate) fn classify(error: &anyhow::Error) -> Class {
     for cause in causes(error) {
         if let Some(contract) =
             cause.downcast_ref::<archon_workflow::task_set_contract::TaskSetContractError>()
+            && let Some((kind, raw)) = contract.io_cause
         {
-            if let Some((kind, raw)) = contract.io_cause {
-                let error = raw
-                    .map(std::io::Error::from_raw_os_error)
-                    .unwrap_or_else(|| std::io::Error::from(kind));
-                return io_class(&error);
-            }
+            let error = raw
+                .map(std::io::Error::from_raw_os_error)
+                .unwrap_or_else(|| std::io::Error::from(kind));
+            return io_class(&error);
         }
     }
     for cause in causes(error) {
         if let Some(skeleton) =
             cause.downcast_ref::<archon_workflow::task_skeleton::TaskSkeletonError>()
+            && let Some((kind, raw)) = skeleton.io_cause
         {
-            if let Some((kind, raw)) = skeleton.io_cause {
-                let error = raw
-                    .map(std::io::Error::from_raw_os_error)
-                    .unwrap_or_else(|| std::io::Error::from(kind));
-                return io_class(&error);
-            }
+            let error = raw
+                .map(std::io::Error::from_raw_os_error)
+                .unwrap_or_else(|| std::io::Error::from(kind));
+            return io_class(&error);
         }
     }
     for cause in causes(error) {
-        if let Some(json) = cause.downcast_ref::<serde_json::Error>() {
-            if let Some(kind) = json.io_error_kind() {
-                return io_class(&std::io::Error::from(kind));
-            }
+        if let Some(json) = cause.downcast_ref::<serde_json::Error>()
+            && let Some(kind) = json.io_error_kind()
+        {
+            return io_class(&std::io::Error::from(kind));
         }
     }
     // A validation/corruption producer's type overrides incidental nested I/O.

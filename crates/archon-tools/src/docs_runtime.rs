@@ -18,6 +18,10 @@ pub(crate) async fn run_search(args: Vec<String>, ctx: &ToolContext) -> ToolResu
     let working_dir = ctx.working_dir.clone();
     run_blocking("docs search", move || {
         let cwd = effective_working_dir(working_dir);
+        let policy = match archon_policy::load_effective_policy(&cwd) {
+            Ok(policy) => policy,
+            Err(error) => return ToolResult::error(error.refusal(&cwd)),
+        };
         let db_path = docs_db_path(&cwd);
         let db = match acquire_docs_db("docs search", &db_path) {
             Ok(db) => db,
@@ -27,7 +31,6 @@ pub(crate) async fn run_search(args: Vec<String>, ctx: &ToolContext) -> ToolResu
             Ok(mode) => mode,
             Err(error) => return ToolResult::error(error.to_string()),
         };
-        let policy = load_policy(&cwd);
         match retrieval::search_with_policy(&db, &parsed.query, 10, mode, &policy) {
             Ok(results) => ToolResult::success(format_search_results(&db, &results, parsed.debug)),
             Err(error) => ToolResult::error(format_search_error(error)),
@@ -174,10 +177,6 @@ fn docs_db_path(cwd: &Path) -> PathBuf {
         .unwrap_or_else(|| cwd.join(".archon").join("archon-data.db"))
 }
 
-fn load_policy(cwd: &Path) -> archon_policy::EffectivePolicy {
-    archon_policy::load_effective_policy(cwd).unwrap_or_default()
-}
-
 fn format_doc_list(docs: &[archon_docs::models::SourceDocument], limit: usize) -> String {
     if docs.is_empty() {
         return "No documents ingested.".into();
@@ -241,10 +240,14 @@ fn format_search_results(
         return "No documents indexed. Use 'archon docs ingest <path>' first.".into();
     }
     if results.results.is_empty() {
-        return format!(
+        let mut out = format!(
             "No results found. {} chunks stored, {} chunks indexed, but none matched your query.",
             results.total_chunks, results.total_indexed_chunks
         );
+        for warning in &results.warnings {
+            out.push_str(&format!("\nWarning: {warning}"));
+        }
+        return out;
     }
     let mut out = format!(
         "Found {} result(s) ({} chunks indexed, mode={}):\n",

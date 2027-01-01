@@ -34,6 +34,8 @@ mod interactive_bootstrap;
 mod interactive_finish;
 mod interactive_learning_init;
 #[cfg(test)]
+mod interactive_learning_init_lock_tests;
+#[cfg(test)]
 mod interactive_learning_init_tests;
 mod interactive_setup;
 mod interactive_ui;
@@ -397,6 +399,7 @@ pub(crate) async fn run_interactive_session(
 
     let plan_mode_state = agent.plan_mode_state();
 
+    archon_policy::warn_before_screen_is_taken(&working_dir);
     interactive_ui::run(
         config,
         session_id,

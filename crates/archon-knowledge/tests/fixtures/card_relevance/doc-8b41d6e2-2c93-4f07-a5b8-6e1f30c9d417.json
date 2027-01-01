@@ -1,0 +1,44 @@
+{
+ "format": "card-relevance-v1",
+ "document_id": "doc-8b41d6e2-2c93-4f07-a5b8-6e1f30c9d417",
+ "row": {
+  "document_id": "doc-8b41d6e2-2c93-4f07-a5b8-6e1f30c9d417",
+  "signals_json": "[]",
+  "transfer": "no",
+  "transfer_why": "The card codes the paper out of scope for this corpus: An invented correction notice about a table of rainfall; it reports no study.",
+  "contradicts": "",
+  "deflationary": false,
+  "note": "",
+  "app_context_sha256": "5264007d1b74023150556862d36e5d1a3277a43404d38d0c127c0b194736a5ad",
+  "model": "rule:out-of-scope",
+  "run_id": "relevance:2026-01-05T10:00:00Z:5264007d1b74:c9b5912962ee:example-model"
+ },
+ "block": {
+  "signals": [],
+  "transfer": "no",
+  "transfer_why": "The card codes the paper out of scope for this corpus: An invented correction notice about a table of rainfall; it reports no study.",
+  "contradicts": "",
+  "deflationary": false,
+  "note": ""
+ },
+ "card_sha256": "17aca6dd8f242235d5b1d97e53cb2bb1a83e0d22ef442ac8ad8eed975965e582",
+ "provenance": {
+  "card_source": "snapshot:study_cards.jsonl",
+  "card_complete": true,
+  "app_context": "example-context.md",
+  "app_context_sha256": "5264007d1b74023150556862d36e5d1a3277a43404d38d0c127c0b194736a5ad",
+  "vocab_sha256": "1bef97f4b31bcac10d670331c3cd34051dc66a3ce91f1786f944be23264f25f2",
+  "prompt_sha256": null,
+  "request_sha256": null,
+  "provider": null,
+  "model": "rule:out-of-scope",
+  "params": null,
+  "rule": "out-of-scope",
+  "calls": 0,
+  "tokens": {},
+  "cost_usd": 0.0,
+  "normalized": [],
+  "run_id": "relevance:2026-01-05T10:00:00Z:5264007d1b74:c9b5912962ee:example-model",
+  "written": "2026-01-05T10:00:00Z"
+ }
+}

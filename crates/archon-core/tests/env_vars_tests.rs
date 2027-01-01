@@ -427,6 +427,59 @@ fn known_vars_carry_no_feature_specific_provider_names() {
     }
 }
 
+/// The PDF-native extractor's names live in `archon-docs`, which reads them; the
+/// engine constant must not name them, and a caller that links the extractor
+/// claims them through `extra_known`. Appending `ARCHON_PDF_NATIVE_JOBS` to the
+/// constant itself is what this test rules out.
+#[test]
+fn the_pdf_native_extractor_names_are_caller_owned() {
+    let map = env_map(&[
+        ("ARCHON_PDF_NATIVE_JOBS", "4"),
+        ("ARCHON_PDF_NATIVE_PYTHON", "/opt/native/bin/python3"),
+    ]);
+
+    // Every name the native route reads, not just the two in `map`; the
+    // binary registers them all through `extra_known_env_vars` in `src/setup.rs`.
+    for name in [
+        "ARCHON_PDF_NATIVE_SCRIPT",
+        "ARCHON_PDF_NATIVE_PYTHON",
+        "ARCHON_PDF_NATIVE_TIMEOUT_SECS",
+        "ARCHON_PDF_NATIVE_JOBS",
+        "ARCHON_PDF_NATIVE_ORT_THREADS",
+        "ARCHON_ADMISSIBILITY",
+        "ARCHON_EQUATIONS_DIR",
+    ] {
+        assert!(
+            !KNOWN_ARCHON_VARS.contains(&name),
+            "{name} is read by archon-docs, not by this crate; it belongs in extra_known"
+        );
+    }
+
+    // The warning list is a HashMap iteration, so its order is not part of the
+    // contract; compare it as a set.
+    let mut unclaimed = warn_unrecognized_archon_vars(&map, &[]);
+    unclaimed.sort();
+    assert_eq!(
+        unclaimed,
+        vec![
+            "ARCHON_PDF_NATIVE_JOBS".to_string(),
+            "ARCHON_PDF_NATIVE_PYTHON".to_string()
+        ],
+        "a linked feature that claims nothing must see both names warn"
+    );
+
+    // The caller passes the names as literals: this crate must not depend on the
+    // feature crate that owns them, which is the point of the boundary.
+    let claimed = warn_unrecognized_archon_vars(
+        &map,
+        &["ARCHON_PDF_NATIVE_JOBS", "ARCHON_PDF_NATIVE_PYTHON"],
+    );
+    assert!(
+        claimed.is_empty(),
+        "claiming the names the extractor reads must silence the warning, got {claimed:?}"
+    );
+}
+
 // ===========================================================================
 // format_doctor_env_vars
 // ===========================================================================

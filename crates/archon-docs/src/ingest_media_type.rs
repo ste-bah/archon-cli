@@ -1,8 +1,9 @@
 use std::path::Path;
 
-/// Detect media type from file extension.
+/// Detect media type from file extension, in capitals or not.
 pub fn detect_media_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    match extension.to_ascii_lowercase().as_str() {
         "pdf" => "application/pdf",
         "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -22,6 +23,16 @@ pub fn detect_media_type(path: &Path) -> &'static str {
         "txt" => "text/plain",
         _ => "application/octet-stream",
     }
+}
+
+/// Whether `path` is a video by its extension, in capitals or not. No ingest of a folder reads one;
+/// `archon docs ingest` reads it when it is named by itself.
+pub fn is_video_path(path: &Path) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "mp4" | "mkv" | "mov" | "webm" | "m4v"
+    )
 }
 
 /// Determine whether a media type is supported for Phase 1 ingest.
@@ -73,3 +84,7 @@ pub(crate) fn is_spreadsheet_media_type(media_type: &str) -> bool {
             | "text/tab-separated-values"
     )
 }
+
+#[cfg(test)]
+#[path = "ingest_media_type_tests.rs"]
+mod tests;

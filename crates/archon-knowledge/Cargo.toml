@@ -5,10 +5,13 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+unicode-properties = "0.1.4"
 anyhow.workspace = true
 archon-write-plan = { path = "../archon-write-plan" }
 archon-context = { path = "../archon-context" }
 archon-cozo = { path = "../archon-cozo" }
+archon-docs = { path = "../archon-docs" }
+archon-policy = { path = "../archon-policy" }
 chrono.workspace = true
 cozo.workspace = true
 hex.workspace = true
@@ -22,5 +25,9 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-archon-docs = { path = "../archon-docs" }
+# The PDF test gate (`archon_test_support::pdf_test_gate`). archon-test-support has no path back
+# to this crate, so no cycle forms.
+archon-test-support = { path = "../archon-test-support" }
+serial_test.workspace = true
 tempfile.workspace = true
+tokio.workspace = true

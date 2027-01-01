@@ -124,7 +124,10 @@ fn discovery_never_returns_the_project_parent_or_ancestor() {
         "echo ../project/../..".to_string(),
     ];
     for check in checks {
-        assert!(discover(&project, &[check.clone()]).is_empty(), "{check}");
+        assert!(
+            discover(&project, std::slice::from_ref(&check)).is_empty(),
+            "{check}"
+        );
     }
 }
 
@@ -165,7 +168,7 @@ fn here_document_program_text_names_its_sibling_paths() {
     ] {
         let found = paths
             .iter()
-            .find(|path| path.path == PathBuf::from(expected))
+            .find(|path| path.path == *expected)
             .unwrap_or_else(|| panic!("{expected} is not seen: {paths:?}"));
         assert!(found.required, "{expected}: {paths:?}");
     }
@@ -224,9 +227,7 @@ fn R5_D8_six_production_consumers_share_directory_and_operand_rules() {
             "copy/observation/reuse input: {command}: {discovered:?}"
         );
         assert!(
-            paths
-                .iter()
-                .any(|p| p.path == PathBuf::from(expected) && p.required),
+            paths.iter().any(|p| p.path == *expected && p.required),
             "{command}: {paths:?}"
         );
     }
@@ -234,7 +235,7 @@ fn R5_D8_six_production_consumers_share_directory_and_operand_rules() {
     assert!(
         scan(command)
             .iter()
-            .any(|p| p.path == PathBuf::from("../other/data") && p.required)
+            .any(|p| p.path == std::path::Path::new("../other/data") && p.required)
     );
 }
 

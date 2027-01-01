@@ -16,6 +16,7 @@ fn summary(document_id: &str) -> IngestSummary {
         document_id: document_id.into(),
         was_new: true,
         warnings: Vec::new(),
+        stage_failures: Vec::new(),
         chunks: Vec::new(),
     }
 }
@@ -35,7 +36,7 @@ fn safe_file_name_replaces_path_separators() {
 
 #[test]
 fn attachment_metadata_carries_the_ingested_document_id() {
-    let metadata = stored(Ok(summary("doc_9f2c"))).metadata();
+    let metadata = stored(Ok(summary("doc_9f2c"))).metadata("stored");
     assert_eq!(metadata.document_id.as_deref(), Some("doc_9f2c"));
     assert_eq!(metadata.file_name, "report.pdf");
     assert!(metadata.data_base64.is_none());
@@ -43,7 +44,7 @@ fn attachment_metadata_carries_the_ingested_document_id() {
 
 #[test]
 fn attachment_metadata_has_no_document_id_when_ingest_failed() {
-    let metadata = stored(Err(anyhow::anyhow!("ingest refused by policy"))).metadata();
+    let metadata = stored(Err(anyhow::anyhow!("ingest refused by policy"))).metadata("stored");
     assert!(
         metadata.document_id.is_none(),
         "a failed ingest must not report an id"
@@ -52,7 +53,7 @@ fn attachment_metadata_has_no_document_id_when_ingest_failed() {
 
 #[test]
 fn attachment_metadata_never_reports_an_empty_document_id() {
-    let metadata = stored(Ok(summary(""))).metadata();
+    let metadata = stored(Ok(summary(""))).metadata("stored");
     assert!(
         metadata.document_id.is_none(),
         "an empty id is absence, not evidence"

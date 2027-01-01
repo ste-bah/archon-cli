@@ -56,6 +56,7 @@ pub(crate) fn start(options: AttachOptions) -> anyhow::Result<String> {
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|_| anyhow::anyhow!("web dashboard needs a running tokio runtime"))?;
 
+    let policy = attached_policy(&options.working_dir)?;
     let config = WebConfig {
         port: options.port,
         bind_address: "127.0.0.1".to_string(),
@@ -79,7 +80,7 @@ pub(crate) fn start(options: AttachOptions) -> anyhow::Result<String> {
     let server_shutdown = shutdown.clone();
     // Loopback only, so no bearer token: the same posture `archon web` takes
     // for a localhost bind.
-    let server = WebServer::attached(config, None, attached_policy(&paths.cwd), paths, handles);
+    let server = WebServer::attached(config, None, policy, paths, handles);
     let task = handle.spawn(async move {
         let shutdown = server_shutdown.clone();
         if let Err(error) = server
@@ -140,10 +141,11 @@ pub(crate) async fn shutdown() {
 }
 
 /// Policy for the attached server, read from the session's working directory
-/// rather than the process cwd.
-fn attached_policy(cwd: &std::path::Path) -> EffectivePolicySummary {
-    let policy = archon_policy::load_effective_policy(cwd).unwrap_or_default();
-    EffectivePolicySummary {
+/// rather than the process cwd. One that does not load is an error: no server starts.
+fn attached_policy(cwd: &std::path::Path) -> anyhow::Result<EffectivePolicySummary> {
+    let policy =
+        archon_policy::load_effective_policy(cwd).map_err(|e| anyhow::anyhow!(e.refusal(cwd)))?;
+    Ok(EffectivePolicySummary {
         web: WebPolicySummary {
             allow_mutating_actions: policy.web.allow_mutating_actions,
             allow_file_uploads: policy.web.allow_file_uploads,
@@ -169,7 +171,7 @@ fn attached_policy(cwd: &std::path::Path) -> EffectivePolicySummary {
             "corpus filesystem open".to_string(),
             "behaviour proposal approval".to_string(),
         ],
-    }
+    })
 }
 
 #[cfg(test)]

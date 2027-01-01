@@ -24,7 +24,7 @@ use crate::ingest_multimodal::persist_vlm_description;
 use crate::models::ChunkArtifact;
 use crate::pdf_image_progress::emit_pdf_progress;
 use crate::pdf_image_vlm::{VlmImageResult, describe_image};
-use crate::tool_path::command_path;
+use crate::tool_path::output_of;
 
 /// Render DPI for figure crops. 150 DPI keeps a figure legible for the VLM without huge PNGs.
 const FIGURE_RENDER_DPI: u32 = 150;
@@ -131,24 +131,25 @@ async fn render_page_png(pdf_path: &Path, page: u32) -> Result<Vec<u8>, DocsErro
     let dir = std::env::temp_dir().join(format!("archon-figure-page-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir)?;
     let prefix = dir.join("page");
-    let output =
-        archon_shell::spawn::tokio_command(command_path("pdftoppm", "ARCHON_PDFTOPPM_BIN"))
-            .arg("-png")
-            .arg("-r")
-            .arg(FIGURE_RENDER_DPI.to_string())
-            .arg("-f")
-            .arg(page.to_string())
-            .arg("-l")
-            .arg(page.to_string())
-            .arg("-singlefile")
-            .arg(pdf_path)
-            .arg(&prefix)
-            .output()
-            .await
-            .map_err(|e| DocsError::OcrApi {
-                message: format!("pdftoppm figure render failed to start: {e}"),
-                status_code: None,
-            })?;
+    let (dpi, page) = (FIGURE_RENDER_DPI.to_string(), page.to_string());
+    let args = [
+        "-png".as_ref(),
+        "-r".as_ref(),
+        dpi.as_ref(),
+        "-f".as_ref(),
+        page.as_ref(),
+        "-l".as_ref(),
+        page.as_ref(),
+        "-singlefile".as_ref(),
+        pdf_path.as_os_str(),
+        prefix.as_os_str(),
+    ];
+    let output = output_of("pdftoppm", "ARCHON_PDFTOPPM_BIN", args)
+        .await
+        .map_err(|e| DocsError::OcrApi {
+            message: format!("pdftoppm figure render failed to start: {e}"),
+            status_code: None,
+        })?;
     if !output.status.success() {
         let _ = std::fs::remove_dir_all(&dir);
         return Err(DocsError::OcrApi {

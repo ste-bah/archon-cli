@@ -135,7 +135,8 @@ fn a_mutated_check_resolves_like_its_original_under_the_host_policy() {
 /// Runs `script` with `sh` in `dir`: its result as the probe sees one.
 fn sh(dir: &Path, script: &str) -> CheckResult {
     let out = super::super::test_helpers::run_with_host_mutation(dir, script);
-    let result = CheckResult {
+
+    CheckResult {
         verdict_streams: Default::default(),
         fault: None,
         classification: None,
@@ -146,8 +147,7 @@ fn sh(dir: &Path, script: &str) -> CheckResult {
         stderr: out.stderr,
         operational_error: None,
         environment_note: None,
-    };
-    result
+    }
 }
 
 fn names_of(list: &[&str]) -> Vec<String> {
@@ -251,7 +251,10 @@ fn a_mutation_wrapper_keeps_sibling_inputs_visible_and_readable() {
 
     let markers = Markers::new();
     let wrapped = wrap(original, &["data/input.txt".into()], &[], &markers);
-    let found = archon_workflow::acceptance_sibling_paths::discover(&project, &[wrapped.clone()]);
+    let found = archon_workflow::acceptance_sibling_paths::discover(
+        &project,
+        std::slice::from_ref(&wrapped),
+    );
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].source, sibling.canonicalize().unwrap());
     let result = sh(&project, &wrapped);
@@ -287,8 +290,10 @@ fn sibling_only_input_is_never_moved_during_the_can_fail_run() {
 
     let markers = Markers::new();
     let wrapped = wrap(original, &[], &[], &markers);
-    let discovered =
-        archon_workflow::acceptance_sibling_paths::discover(&project, &[wrapped.clone()]);
+    let discovered = archon_workflow::acceptance_sibling_paths::discover(
+        &project,
+        std::slice::from_ref(&wrapped),
+    );
     assert_eq!(
         discovered.len(),
         1,

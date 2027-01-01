@@ -1,0 +1,66 @@
+{
+ "format": "card-relevance-v1",
+ "document_id": "doc-3f2a9c10-6b7e-4d21-9e84-0c5d7a1b2e30",
+ "row": {
+  "document_id": "doc-3f2a9c10-6b7e-4d21-9e84-0c5d7a1b2e30",
+  "signals_json": "[{\"signal\":\"example-signal-water\",\"how\":\"Compares mulched with bare beds on the water the soil kept.\",\"result_ids\":[\"R1\"]},{\"signal\":\"example-signal-upkeep\",\"how\":\"Reports how often each kind of bed was weeded.\",\"result_ids\":[]}]",
+  "transfer": "partial",
+  "transfer_why": "The invented trial measured one allotment in one summer; another site may differ.",
+  "contradicts": "",
+  "deflationary": true,
+  "note": "An invented note: check the result over a second season before relying on it.",
+  "app_context_sha256": "5264007d1b74023150556862d36e5d1a3277a43404d38d0c127c0b194736a5ad",
+  "model": "example-model",
+  "run_id": "relevance:2026-01-05T10:00:00Z:5264007d1b74:c9b5912962ee:example-model"
+ },
+ "block": {
+  "signals": [
+   {
+    "signal": "example-signal-water",
+    "how": "Compares mulched with bare beds on the water the soil kept.",
+    "result_ids": [
+     "R1"
+    ]
+   },
+   {
+    "signal": "example-signal-upkeep",
+    "how": "Reports how often each kind of bed was weeded.",
+    "result_ids": []
+   }
+  ],
+  "transfer": "partial",
+  "transfer_why": "The invented trial measured one allotment in one summer; another site may differ.",
+  "contradicts": "",
+  "deflationary": true,
+  "note": "An invented note: check the result over a second season before relying on it."
+ },
+ "card_sha256": "3046e45b04d0027efdf971b0aeec58eb596304ef535146ad8f2bab34e90e057b",
+ "provenance": {
+  "card_source": "snapshot:study_cards.jsonl",
+  "card_complete": true,
+  "app_context": "example-context.md",
+  "app_context_sha256": "5264007d1b74023150556862d36e5d1a3277a43404d38d0c127c0b194736a5ad",
+  "vocab_sha256": "1bef97f4b31bcac10d670331c3cd34051dc66a3ce91f1786f944be23264f25f2",
+  "prompt_sha256": "c9b5912962ee1a758c1b4c9037f782196200c9b68518fc0db525731c07b2706a",
+  "request_sha256": "dfdd8999d880d59cb90797cf9d197e4c898cd785c9f974ea915df6e5ab309d7d",
+  "provider": "example",
+  "model": "example-model",
+  "params": {
+   "sampling": {
+    "temperature": 0.0
+   },
+   "think": false,
+   "num_ctx": 8192
+  },
+  "rule": null,
+  "calls": 1,
+  "tokens": {
+   "input_tokens": 1200,
+   "output_tokens": 300
+  },
+  "cost_usd": 0.0,
+  "normalized": [],
+  "run_id": "relevance:2026-01-05T10:00:00Z:5264007d1b74:c9b5912962ee:example-model",
+  "written": "2026-01-05T10:02:00Z"
+ }
+}

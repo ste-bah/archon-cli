@@ -86,6 +86,23 @@ mod tests {
         db
     }
 
+    /// The process's working directory for a while, put back on drop.
+    struct WorkingDir(std::path::PathBuf);
+
+    impl WorkingDir {
+        fn enter(dir: &std::path::Path) -> Self {
+            let previous = std::env::current_dir().unwrap();
+            std::env::set_current_dir(dir).unwrap();
+            Self(previous)
+        }
+    }
+
+    impl Drop for WorkingDir {
+        fn drop(&mut self) {
+            std::env::set_current_dir(&self.0).unwrap();
+        }
+    }
+
     /// Exact mode keeps the assertion free of any embedding provider.
     fn search_exact(db: &DbInstance, query: &str) -> Vec<archon_docs::retrieval::SearchResult> {
         archon_docs::retrieval::search_with_mode(
@@ -109,7 +126,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(docs_global_state)]
+    #[serial_test::serial(pipeline_embed)]
     async fn delete_by_document_id_removes_the_document() {
         let db = test_db();
         let dir = tempfile::tempdir().unwrap();
@@ -124,7 +141,7 @@ mod tests {
     /// content-hash registration) behind, so re-ingesting the same bytes is skipped as a
     /// duplicate. Delete has to clear that, or the command does not actually unblock anything.
     #[tokio::test]
-    #[serial_test::serial(docs_global_state)]
+    #[serial_test::serial(pipeline_embed)]
     async fn deleted_content_reingests_as_new_and_search_forgets_it() {
         let db = test_db();
         let dir = tempfile::tempdir().unwrap();
@@ -168,7 +185,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(docs_global_state)]
+    #[serial_test::serial(pipeline_embed)]
     async fn prefix_delete_of_many_documents_requires_yes() {
         let db = test_db();
         let dir = tempfile::tempdir().unwrap();
@@ -185,6 +202,139 @@ mod tests {
 
         assert!(store::get_doc_source(&db, &first).unwrap().is_none());
         assert!(store::get_doc_source(&db, &second).unwrap().is_none());
+    }
+
+    /// `docs delete` must not open (and therefore create and lock) a vector store
+    /// under the process's working directory.
+    ///
+    /// The bug only reproduces from here, not from `archon-docs`'s own `--lib` tests: with
+    /// `cfg(test)` set, `vector_store::default_store_dir()` returns a temp path, whereas a
+    /// non-test dependency (this bin) gets `<cwd>/.archon/doc-vector-store`. That is why CI saw
+    /// the two upstream `docs_delete` tests contend for `<checkout>/.archon/doc-vector-store`.
+    ///
+    /// The database here lives under a temp `.archon`, so the store beside it is
+    /// `<temp>/.archon/doc-vector-store`; an absent store is nothing to remove, and the delete
+    /// may create neither it nor anything under the cwd.
+    #[tokio::test]
+    #[serial_test::serial(pipeline_embed)]
+    async fn delete_creates_no_vector_store_under_the_working_directory() {
+        let cwd = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+
+        let db_path = home.path().join(".archon").join("archon-data.db");
+        std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let config = archon_cozo::CozoGuardConfig::for_db_path(&db_path);
+        let db = archon_cozo::open_sqlite_guarded_instance(
+            &db_path.to_string_lossy(),
+            "delete does not create a store under the cwd",
+            config,
+        )
+        .unwrap()
+        .db_arc();
+        archon_docs::schema::ensure_doc_schema(&db).unwrap();
+
+        let source = tempfile::tempdir().unwrap();
+        let path = source.path().join("notes.md");
+        fs::write(&path, "A delete must not create a vector store.\n").unwrap();
+        let policy = archon_policy::EffectivePolicy::default();
+        let doc = ingest_file_with_policy(&db, &path, &policy).await.unwrap();
+
+        let beside = home.path().join(".archon").join("doc-vector-store");
+        assert!(!beside.exists(), "the ingest embedded nothing");
+
+        let deleted = {
+            let _in_cwd = WorkingDir::enter(cwd.path());
+            delete_documents(&db, &doc.document_id, false)
+        };
+        deleted.expect("a delete succeeds when the database has no vector store");
+
+        let under_cwd = cwd.path().join(".archon");
+        assert!(
+            !under_cwd.exists(),
+            "delete created {}: the store must resolve from the database's own root",
+            under_cwd.display()
+        );
+        assert!(
+            !beside.exists(),
+            "delete created a store beside a database that had none; there was nothing to remove"
+        );
+    }
+
+    /// With the database outside the project (the shape `ARCHON_DOCS_DB_PATH` gives it) and
+    /// no store named, the store every writer opens for it is the one beside it, and `docs delete`
+    /// removes the document's vectors from that store: `docs vector-prune` then finds no orphan,
+    /// and nothing appears under the working directory.
+    ///
+    /// Here, unlike in `archon-docs`'s own tests, the crate is built without `cfg(test)`, so the
+    /// working-directory default is the real `<cwd>/.archon/doc-vector-store`, not a temp path.
+    /// The vector is planted through `acquire_for_db`, the writers' resolver; the
+    /// archon-docs test
+    /// `delete_removes_the_vector_ingest_wrote_when_the_database_lives_elsewhere` covers the
+    /// same delete with ingest's own indexing writing the vector.
+    #[tokio::test]
+    #[serial_test::serial(pipeline_embed)]
+    async fn delete_removes_the_vectors_of_a_database_outside_the_project() {
+        use archon_docs::vector_store::{DocVectorStore, VectorWrite, store_dir_for_db};
+
+        assert!(
+            std::env::var_os("ARCHON_DOC_VECTOR_STORE_DIR").is_none(),
+            "ARCHON_DOC_VECTOR_STORE_DIR must be unset here"
+        );
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let db_path = elsewhere.path().join("store").join("archon-data.db");
+        std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let db = archon_docs::acquire_docs_db(&db_path).unwrap();
+        archon_docs::schema::ensure_doc_schema(&db).unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let path = source.path().join("note.txt");
+        fs::write(&path, "A note whose vector must leave with it.\n").unwrap();
+        let policy = archon_policy::EffectivePolicy::default();
+        let doc = ingest_file_with_policy(&db, &path, &policy).await.unwrap();
+        let chunk_ids = store::list_chunks_for_doc(&db, &doc.document_id)
+            .unwrap()
+            .into_iter()
+            .map(|chunk| chunk.chunk_id)
+            .collect::<Vec<_>>();
+        assert!(!chunk_ids.is_empty(), "the note must produce a chunk");
+
+        let in_project = WorkingDir::enter(project.path());
+        let planted = DocVectorStore::acquire_for_db(&db).and_then(|store| {
+            let embedding = [0.6_f32, 0.8];
+            let writes = chunk_ids
+                .iter()
+                .map(|chunk_id| VectorWrite {
+                    chunk_id,
+                    content_hash: "",
+                    provider: "bin-test",
+                    embedding: &embedding,
+                })
+                .collect::<Vec<_>>();
+            store.put_vectors(&writes)?;
+            Ok(store)
+        });
+        let deleted = delete_documents(&db, &doc.document_id, false);
+        drop(in_project);
+        let store = planted.expect("plant the document's vectors in the writers' store");
+        deleted.expect("delete the document");
+
+        // The store's path has its links resolved, and macOS has one in the temporary folder's path.
+        let beside = archon_cozo::canonical_resource_path(db_path.parent().unwrap()).unwrap();
+        assert_eq!(
+            store_dir_for_db(&db),
+            beside.join("doc-vector-store"),
+            "the writers' store must be the one beside the database"
+        );
+        let left = store.list_vector_chunk_ids().unwrap();
+        assert!(
+            left.is_empty(),
+            "docs vector-prune would report orphan vectors after the delete: {left:?}"
+        );
+        assert!(
+            !project.path().join(".archon").exists(),
+            "nothing may create {} when the database lives elsewhere",
+            project.path().join(".archon").display()
+        );
     }
 
     #[test]

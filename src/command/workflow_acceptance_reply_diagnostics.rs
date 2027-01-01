@@ -58,18 +58,18 @@ pub(crate) fn unclosed_block_refusal_with_markers(
             }
             continue;
         }
-        if let Some(marker) = line.find("```") {
-            if line[..marker].chars().any(|ch| !ch.is_whitespace()) {
-                let before = line[..marker].trim();
-                let mut quote: String = before.chars().take(80).collect();
-                if before.chars().count() > 80 {
-                    quote.push('…');
-                }
-                return Some(format!(
-                    "fence marker on line {} follows text; a fence must start its own line; text before the marker: {quote:?}",
-                    received_line_number(&inserted_newline_lines, index + 1)
-                ));
+        if let Some(marker) = line.find("```")
+            && line[..marker].chars().any(|ch| !ch.is_whitespace())
+        {
+            let before = line[..marker].trim();
+            let mut quote: String = before.chars().take(80).collect();
+            if before.chars().count() > 80 {
+                quote.push('…');
             }
+            return Some(format!(
+                "fence marker on line {} follows text; a fence must start its own line; text before the marker: {quote:?}",
+                received_line_number(&inserted_newline_lines, index + 1)
+            ));
         }
         if spaces <= 3 && ticks >= 3 && !suffix[ticks..].contains('`') {
             inside_fence = true;

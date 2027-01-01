@@ -228,7 +228,7 @@ async fn a_stale_current_landing_is_rejudged_from_disk_without_publishing() {
     assert_eq!(receipt_digest, after_digest);
     assert_eq!(disk_after, disk_before);
     assert_eq!(second_executed.lock().unwrap().len(), 1);
-    let staged_reads = staged_task_reads.lock().unwrap();
+    let staged_reads = staged_task_reads.lock().unwrap().clone();
     assert_eq!(staged_reads.len(), 1);
     let (_staged_path, staged_bytes) = &staged_reads[0];
     let receipt_task_digest = receipt_entry(

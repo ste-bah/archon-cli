@@ -331,11 +331,10 @@ fn validate_branch_tree(root: &Path) -> WorkflowResult<()> {
             let entry = entry.map_err(|err| WorkflowError::io(path, err))?;
             let child = entry.path();
             let meta = fs::symlink_metadata(&child).map_err(|err| WorkflowError::io(&child, err))?;
-            if meta.file_type().is_symlink() {
-                if fs::metadata(&child).is_ok_and(|target| target.is_dir()) {
+            if meta.file_type().is_symlink()
+                && fs::metadata(&child).is_ok_and(|target| target.is_dir()) {
                     return Err(WorkflowError::io(&child, std::io::Error::other("branch archive directory is a link")));
                 }
-            }
             if meta.is_dir() { validate_archive_items(&child)?; }
         }
         Ok(())
@@ -404,10 +403,10 @@ fn branch_files_in(
     ];
     let mut files = Vec::new();
     for current in &current_paths {
-        match fs::symlink_metadata(&current) {
+        match fs::symlink_metadata(current) {
             Ok(_) => files.push(current.clone()),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(WorkflowError::io(&current, err)),
+            Err(err) => return Err(WorkflowError::io(current, err)),
         }
     }
     files.extend(

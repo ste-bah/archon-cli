@@ -194,13 +194,13 @@ pub(super) async fn drain_pipe(
                 progress.record();
                 total = total.saturating_add(read as u64);
                 utf8.push(&chunk[..read]);
-                if let Some(file) = spill.as_mut() {
-                    if let Err(error) = file.write_all(&chunk[..read]) {
-                        let detail = format!("{stream} spill could not be written: {error}");
-                        let _ = events.send(SupervisorEvent::Failed(detail.clone()));
-                        read_error = Some(detail);
-                        break;
-                    }
+                if let Some(file) = spill.as_mut()
+                    && let Err(error) = file.write_all(&chunk[..read])
+                {
+                    let detail = format!("{stream} spill could not be written: {error}");
+                    let _ = events.send(SupervisorEvent::Failed(detail.clone()));
+                    read_error = Some(detail);
+                    break;
                 }
                 if head.len() < head_limit {
                     let remaining = head_limit - head.len();

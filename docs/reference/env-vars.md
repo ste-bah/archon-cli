@@ -61,12 +61,13 @@
 | `ARCHON_FASTER_WHISPER_BIN` | Override the `faster-whisper` binary used by video ASR |
 | `ARCHON_YTDLP_BIN` | Override the `yt-dlp` binary used by YouTube/video acquisition |
 | `ARCHON_YTDLP_VIDEO_FORMAT` | Override the MP4-oriented `yt-dlp` format selector used for video+frame ingest |
-| `ARCHON_PDFTOTEXT_BIN` | Override the `pdftotext` binary used by document/PDF extraction |
+| `ARCHON_PDFTOTEXT_BIN` | Override the `pdftotext` binary used by document/PDF extraction, the PDF reader included. Like the next four and `ARCHON_RAPIDOCR_PYTHON`: a full path, or the name of a command on the `PATH`. When one of these six is a relative path, or names a program that is not there, every ingest or reprocess of a PDF stops with the name of the variable before anything is stored, also when this PDF does not need the program; a document that is already stored stays as it was. An image stops for `ARCHON_TESSERACT_BIN` and `ARCHON_RAPIDOCR_PYTHON` only, a text for none of them. Unset, with no program on the `PATH`, archon reads the document without the program, as far as it can, and warns |
+| `ARCHON_PDFINFO_BIN` | Override the `pdfinfo` binary used to count the pages of a PDF |
 | `ARCHON_PDFIMAGES_BIN` | Override the `pdfimages` binary used by embedded PDF image extraction |
 | `ARCHON_PDFTOPPM_BIN` | Override the `pdftoppm` binary used by rendered PDF page fallback |
 | `ARCHON_TESSERACT_BIN` | Override the `tesseract` binary used by local OCR |
 | `ARCHON_OCR_ENGINE` | Set to `rapidocr` to prefer RapidOCR for image/frame OCR, or `tesseract` to disable RapidOCR fallback |
-| `ARCHON_RAPIDOCR_PYTHON` | Override the Python binary used for optional RapidOCR image/frame OCR |
+| `ARCHON_RAPIDOCR_PYTHON` | Override the Python binary used for optional RapidOCR image/frame OCR. A full path, or the name of a command on the `PATH`; a wrong one stops the run, as described for `ARCHON_PDFTOTEXT_BIN`. Unset: `~/.archon-marker-venv`, then `python3` |
 | `ARCHON_RAPIDOCR_MIN_SCORE` | Minimum RapidOCR confidence score, default `0.55` |
 | `ARCHON_OCR_TIMEOUT_SECS` | Per-image/page OCR timeout before the external binary is killed, default `120` |
 | `ARCHON_PDF_RENDER_TIMEOUT_SECS` | Timeout for a single PDF page render, default `1800` |

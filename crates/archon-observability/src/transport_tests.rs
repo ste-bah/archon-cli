@@ -1,5 +1,5 @@
 use super::*;
-fn actual_free() -> Arc<dyn Fn(&Path) -> io::Result<u64> + Send + Sync> {
+fn actual_free() -> Probe {
     Arc::new(|path| fs2::available_space(path))
 }
 

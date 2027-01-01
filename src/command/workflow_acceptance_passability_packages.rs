@@ -82,7 +82,7 @@ pub(in crate::command::workflow_task_set) fn package_findings(
             let Some(cwd) = copies.iter().find_map(|copy| package_cwd(&cwd, copy)) else {
                 continue;
             };
-            let mut cwd = PathBuf::from(cwd);
+            let mut cwd = cwd;
             if let Some(manifest) = args.iter().enumerate().find_map(|(i, arg)| {
                 arg.strip_prefix("--manifest-path=")
                     .map(str::to_string)
@@ -183,11 +183,11 @@ pub(in crate::command::workflow_task_set) fn package_findings(
                             .to_string_lossy()
                             .into_owned()
                     } else {
-                        archon_shell::paths::stored_text(&path)
+                        archon_shell::paths::stored_text(path)
                     };
                     let detail =
                         format!("`-p {name}` names directory {dir}; its package is named {real}");
-                    let details = findings.entry(entry.id.clone()).or_insert_with(Vec::new);
+                    let details = findings.entry(entry.id.clone()).or_default();
                     if !details.iter().any(|(seen, _)| seen == name) {
                         details.push((name.to_string(), detail));
                     }

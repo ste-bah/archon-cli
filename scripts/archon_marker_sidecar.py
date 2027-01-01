@@ -7,7 +7,7 @@ Port #2 substrate. Runs Marker and emits the nested block tree that the Rust par
 
 DEVICE-AGNOSTIC (per the standing constraint): the device is auto-detected
 cuda → mps → cpu, overridable with `--device` or the `TORCH_DEVICE` env var. The same
-script therefore runs on a Mac (Metal/MPS), an NVIDIA host/WRAITH (CUDA), or CPU with no
+script therefore runs on a Mac (Metal/MPS), an NVIDIA host (CUDA), or CPU with no
 code change — only the resolved device differs. Transport (local subprocess vs HTTP) is
 chosen on the Rust side and is orthogonal to device.
 

@@ -91,11 +91,11 @@ fn snapshot_error_author_text_names_the_observed_recreation_and_unsafe_reason() 
         )
         .into_bytes(),
         stderr: format!(
-            "{}0\n{}0\n{}0\n{}0\n",
+            "{}0\n{}0\n{}0\narchon-mutation-check-recreated-{}: 0\n",
             markers.moved_prefix(),
             markers.generated_prefix(),
             markers.recreated_prefix(),
-            format!("archon-mutation-check-recreated-{}: ", markers.nonce())
+            markers.nonce()
         )
         .into_bytes(),
         operational_error: None,

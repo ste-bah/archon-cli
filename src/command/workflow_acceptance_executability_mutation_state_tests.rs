@@ -7,7 +7,8 @@ fn names_of(list: &[&str]) -> Vec<String> {
 
 fn sh(dir: &Path, script: &str) -> CheckResult {
     let out = super::test_helpers::run_with_host_mutation(dir, script);
-    let result = CheckResult {
+
+    CheckResult {
         verdict_streams: Default::default(),
         fault: None,
         classification: None,
@@ -18,8 +19,7 @@ fn sh(dir: &Path, script: &str) -> CheckResult {
         stderr: out.stderr,
         operational_error: None,
         environment_note: None,
-    };
-    result
+    }
 }
 
 #[test]
@@ -125,15 +125,26 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// The move-aside of `data/state.txt` stamps `data` with the filesystem's
+/// current timestamp tick, and a file made and removed beside it in the same
+/// tick leaves the parent's mtime and ctime as they were (219 of 500
+/// on ext4 at HZ=250). The check therefore waits, before it writes, until a
+/// probe outside `data` is newer than `data`: what it then makes and removes
+/// lands on a later tick and must change the parent's metadata.
+const AFTER_THE_MOVE_ASIDE_TICK: &str =
+    "touch .tick; until [ -n \"$(find .tick -newer data)\" ]; do sleep 0.01; touch .tick; done; ";
+
 #[test]
 fn a_recreated_input_read_and_deleted_by_the_check_is_marked_recreated() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("data")).unwrap();
     std::fs::write(dir.path().join("data/state.txt"), "ready").unwrap();
     let names = names_of(&["data/state.txt"]);
-    let recreates = "d=data; f=state.txt; printf 'other' > \"$d/$f\"; cat \"$d/$f\" >/dev/null; rm \"$d/$f\"; exit 0";
+    let recreates = format!(
+        "{AFTER_THE_MOVE_ASIDE_TICK}d=data; f=state.txt; printf 'other' > \"$d/$f\"; cat \"$d/$f\" >/dev/null; rm \"$d/$f\"; exit 0"
+    );
     let markers = Markers::new();
-    let recreated = sh(dir.path(), &wrap(recreates, &names, &[], &markers));
+    let recreated = sh(dir.path(), &wrap(&recreates, &names, &[], &markers));
     assert_eq!(recreated.exit_code, Some(0));
     assert_eq!(
         markers

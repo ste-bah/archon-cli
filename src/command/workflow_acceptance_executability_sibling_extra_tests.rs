@@ -129,7 +129,7 @@ fn program_text_sibling_manifests_are_copied_for_the_can_fail_probe() {
         "python3 -c 'MANIFEST=\"../sibling/Cargo.toml\"; import os; assert os.path.isfile(MANIFEST); raise SystemExit(17)'",
     ];
     for (index, command) in commands.into_iter().enumerate() {
-        let mut contract: AcceptanceContract = serde_json::from_value(serde_json::json!({
+        let contract: AcceptanceContract = serde_json::from_value(serde_json::json!({
             "schema_version": 1, "prd": {"path":"p.md", "digest":"d"},
             "gap_policy": {"permitted_acceptance_ids":[], "forbidden_phrases":[], "required_fields":[]},
             "acceptance": [{"id":format!("AC-420-PROGRAM-{index}"), "criterion":"runs sibling manifest", "check":{"kind":"command", "command":command, "cwd":"project_root"}, "judgment":{"verdict":"accepted", "counterexample":"", "reason":"", "host_call_id":"test"}}],
@@ -143,7 +143,7 @@ fn program_text_sibling_manifests_are_copied_for_the_can_fail_probe() {
             &project,
             &copy.repository,
             &repository,
-            &mut contract,
+            &contract,
         )
         .unwrap();
         assert!(

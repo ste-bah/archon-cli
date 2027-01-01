@@ -60,6 +60,9 @@ fn state_and_events(store: &WorkflowStore, run_id: &str) -> (String, String) {
     )
 }
 
+// USER_DATA_ENV_LOCK is the std mutex the synchronous tests share; it is held to the
+// end so the cleared CARGO_BUILD_JOBS cannot change under the awaited calls.
+#[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn fixed_runner_script_tool_call_uses_its_resolved_config() {
     let _env_lock = crate::command::USER_DATA_ENV_LOCK

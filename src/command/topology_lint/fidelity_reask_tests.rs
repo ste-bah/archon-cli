@@ -290,7 +290,7 @@ async fn bad_replies_with_new_errors_are_progress_and_keep_the_conversation_goin
     let temp = corpus();
     // Each reply fails in a class no earlier reply had. The fifth keeps
     // G-WS-001's verdict; the sixth fails AC-WS-001 alone, in a new kind.
-    let bad = vec![
+    let bad = [
         "not json".to_string(),
         stray_key_reply(0, "weakest_task_text", ""),
         stray_key_reply(1, "weakest_task_text", ""),

@@ -6,8 +6,13 @@ pub mod store;
 
 mod docs_db_cache;
 
+pub mod admissibility;
+mod admissibility_ligatures;
+#[cfg(test)]
+mod admissibility_ligatures_tests;
 pub mod block_chunking;
 pub mod chunking;
+pub mod column_crop;
 mod cozo_retry;
 pub mod delete;
 pub mod indexing;
@@ -35,6 +40,7 @@ pub mod inspect;
 pub mod marker_source;
 pub mod ocr;
 pub mod pdf;
+pub mod pdf_engine;
 mod pdf_figure_vlm;
 mod pdf_image_enrichment;
 // The `--jobs auto` VRAM→worker derivation lives beside the enrichment engine's own worker
@@ -44,13 +50,20 @@ mod pdf_image_enrichment;
 pub use pdf_image_enrichment::{VLM_HEADROOM_MB, VLM_SLOT_MB, auto_image_workers};
 mod pdf_image_progress;
 mod pdf_image_vlm;
+pub mod pdf_native_source;
 pub mod pdf_scan;
 pub mod provenance;
 pub mod provenance_chunks;
 pub mod quote_verify;
+mod quote_verify_fragments;
+mod quote_verify_printed;
 pub mod reprocess;
+pub mod sentence_index;
+mod sentence_index_segment;
 pub mod status;
 mod tool_path;
+pub use tool_path::{check_program_variables, poppler_tools};
+pub mod two_up;
 pub mod vector_migration;
 pub mod vector_store;
 
@@ -76,12 +89,39 @@ mod retrieval_tests;
 mod runtime_evidence_tests;
 #[cfg(test)]
 mod runtime_fts_evidence_tests;
+#[cfg(test)]
+mod test_child;
+#[cfg(all(test, unix))]
+mod test_exec;
+#[cfg(test)]
+mod vector_store_resolver_tests;
 pub mod vlm;
 
 pub fn acquire_docs_db(
     path: impl AsRef<std::path::Path>,
 ) -> anyhow::Result<std::sync::Arc<cozo::DbInstance>> {
     docs_db_cache::acquire(path.as_ref()).map(|database| database.db_arc())
+}
+
+/// The relations that the store at `path` holds before [`acquire_docs_db`] adds the missing ones;
+/// empty when the file does not exist. Compare with [`relation_names`] to see what an open created.
+pub fn relations_before_open(
+    path: impl AsRef<std::path::Path>,
+) -> anyhow::Result<std::collections::BTreeSet<String>> {
+    docs_db_cache::relations_before_open(path.as_ref())
+}
+
+/// The relations of an open store. A search index is named `relation:index`.
+pub fn relation_names(db: &cozo::DbInstance) -> anyhow::Result<std::collections::BTreeSet<String>> {
+    let listed = run_cozo_script_guarded(
+        db,
+        "::relations",
+        Default::default(),
+        cozo::ScriptMutability::Immutable,
+        "list the relations",
+    )?;
+    let names = listed.rows.iter().filter_map(|row| row[0].get_str());
+    Ok(names.map(str::to_string).collect())
 }
 
 #[cfg(test)]

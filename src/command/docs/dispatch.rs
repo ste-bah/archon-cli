@@ -5,7 +5,7 @@ use crate::cli_args::{
     DocsIndexArgs, DocsIndexCancelArgs, DocsIndexPauseArgs, DocsIndexResumeArgs,
     DocsIndexRetryFailedArgs, DocsIngestArgs, DocsInspectArgs, DocsProvenanceArgs,
     DocsReprocessArgs, DocsSearchArgs, DocsSearchImagesArgs, DocsShowArgs, DocsVectorCompactArgs,
-    DocsVectorMigrateArgs, DocsVerifyIntegrityArgs, DocsVerifyQuoteArgs,
+    DocsVectorMigrateArgs, DocsVectorPruneArgs, DocsVerifyIntegrityArgs, DocsVerifyQuoteArgs,
 };
 
 use super::*;
@@ -16,13 +16,24 @@ pub async fn handle_docs_command(
     env_vars: &archon_core::env_vars::ArchonEnvVars,
 ) -> Result<()> {
     match action {
-        DocsAction::Ingest(DocsIngestArgs { path, yes, jobs }) => {
-            handle_ingest(&path, yes, jobs.as_deref()).await
+        DocsAction::Ingest(DocsIngestArgs {
+            path,
+            yes,
+            jobs,
+            defer_index,
+            defer_layers,
+        }) => {
+            let options = pipeline_output::options(defer_index, defer_layers);
+            handle_ingest(&path, yes, jobs.as_deref(), options).await
         }
         DocsAction::Reprocess(DocsReprocessArgs {
             target,
             defer_index,
-        }) => crate::command::docs_reprocess::handle_reprocess(&target, defer_index).await,
+            defer_layers,
+        }) => {
+            let options = pipeline_output::options(defer_index, defer_layers);
+            crate::command::docs_reprocess::handle_reprocess(&target, options).await
+        }
         DocsAction::Delete(DocsDeleteArgs { target, yes }) => {
             crate::command::docs_delete::handle_delete(&target, yes)
         }
@@ -31,9 +42,12 @@ pub async fn handle_docs_command(
         DocsAction::Status => crate::command::docs_status::handle_status(open_db()?).await,
         DocsAction::Chunks(DocsChunksArgs { document_id }) => handle_chunks(&document_id).await,
         DocsAction::Inspect(DocsInspectArgs { document_id }) => handle_inspect(&document_id).await,
-        DocsAction::Search(DocsSearchArgs { query, mode, debug }) => {
-            handle_search(&query, &mode, debug).await
-        }
+        DocsAction::Search(DocsSearchArgs {
+            query,
+            mode,
+            doc,
+            debug,
+        }) => handle_search(&query, &mode, doc.as_deref(), debug).await,
         DocsAction::SearchImages(DocsSearchImagesArgs { query, limit }) => {
             handle_search_images(&query, limit).await
         }
@@ -94,6 +108,9 @@ pub async fn handle_docs_command(
             crate::command::docs_index_daemon::handle_index_daemon(action).await
         }
         DocsAction::VectorStatus => crate::command::docs_vector::handle_vector_status(open_db()?),
+        DocsAction::VectorPrune(DocsVectorPruneArgs { yes }) => {
+            crate::command::docs_vector::handle_vector_prune(open_db()?, yes)
+        }
         DocsAction::VectorMigrate(DocsVectorMigrateArgs {
             limit,
             batch_size,
@@ -123,5 +140,6 @@ pub async fn handle_docs_command(
         DocsAction::VerifyIntegrity(DocsVerifyIntegrityArgs { doc, json }) => {
             handle_verify_integrity(doc.as_deref(), json).await
         }
+        DocsAction::Doctor => super::doctor::handle_doctor().await,
     }
 }

@@ -96,7 +96,7 @@ pub fn result_store_records(
                 results.display()
             )
         })
-        .map(|entry| {
+        .filter_map(|entry| {
             let path = entry.unwrap().path();
             if !path.is_file()
                 || path.extension().and_then(|extension| extension.to_str()) != Some("json")
@@ -110,7 +110,6 @@ pub fn result_store_records(
             // retained records by their normalized contents, not those opaque IDs.
             Some((String::new(), value))
         })
-        .flatten()
         .collect::<Vec<_>>();
     let mut root_spellings = vec![root.to_path_buf()];
     if let Ok(canonical) = fs::canonicalize(root) {

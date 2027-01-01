@@ -129,7 +129,12 @@ async fn test_pdf_single_image_vlm_failure_does_not_fail_document() {
     crate::vlm::set_provider(Box::new(FailsOnceVlmProvider {
         calls: std::sync::atomic::AtomicUsize::new(0),
     }));
-    let policy = vlm_enabled_policy();
+    let mut policy = vlm_enabled_policy();
+    // The PDF below is a stand-in only the mocked poppler tools read. The merged default routes a
+    // text-layer PDF through the native sidecar, which reads the bytes themselves, fails (exit 3)
+    // and falls back flagged; the admissibility gate then fails the document. This
+    // test is about VLM failures, not the text route, so the native extractor is off.
+    policy.docs.pdf.use_pdf_native_extractor = false;
     let db = test_db();
     let dir = tempfile::tempdir().unwrap();
     let pdf = dir.path().join("two-images.pdf");
@@ -181,7 +186,12 @@ async fn test_pdf_vlm_provider_empty_response_retries_without_failing_document()
     crate::vlm::set_provider(Box::new(ProviderErrorThenOkVlmProvider {
         calls: std::sync::atomic::AtomicUsize::new(0),
     }));
-    let policy = vlm_enabled_policy();
+    let mut policy = vlm_enabled_policy();
+    // The PDF below is a stand-in only the mocked poppler tools read. The merged default routes a
+    // text-layer PDF through the native sidecar, which reads the bytes themselves, fails (exit 3)
+    // and falls back flagged; the admissibility gate then fails the document. This
+    // test is about VLM failures, not the text route, so the native extractor is off.
+    policy.docs.pdf.use_pdf_native_extractor = false;
     let db = test_db();
     let dir = tempfile::tempdir().unwrap();
     let pdf = dir.path().join("provider-empty-retry.pdf");
@@ -385,3 +395,43 @@ async fn test_image_only_scan_ocrs_pages_and_seals_synthetic_root() {
 }
 
 // ── BLOCKER #1: Eager indexing tests ─────────────────────────────
+
+/// The image workers are tasks of their own and describe with the run's provider too.
+// unix-only: the stand-ins for the poppler tools are `bash` scripts with an executable bit
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial(docs_global_state)]
+async fn the_image_workers_of_a_pdf_use_the_runs_own_vlm_provider() {
+    reset_multimodal_test_providers();
+    crate::ocr::provider::set_provider(Box::new(MockOcrProvider { text: "page OCR" }));
+    let mut policy = vlm_enabled_policy();
+    policy.docs.pdf.image_enrichment_workers = 2;
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("scan.pdf");
+    fs::write(&pdf, b"%PDF scan").unwrap();
+    let tool = |name: &str| dir.path().join(name);
+    let page = tool("page.bin");
+    fs::write(&page, png_bytes(640, 480, 4096)).unwrap();
+    let nothing = "#!/usr/bin/env bash\nexit 0\n";
+    write_executable(&tool("pdftotext"), nothing);
+    write_executable(&tool("pdfimages"), nothing);
+    let copy = |n| format!("cp '{}' \"${{@: -1}}-{n}.png\"\n", page.display());
+    let render = format!("#!/usr/bin/env bash\n{}{}", copy(1), copy(2));
+    write_executable(&tool("pdftoppm"), &render);
+    set_pdf_command_env(&tool("pdftotext"), &tool("pdfimages"), &tool("pdftoppm"));
+    let _guard = PdfCommandEnvGuard;
+
+    let own = crate::vlm::RegisteredVlmProvider::new(
+        crate::vlm::VlmProviderMetadata::new("run", "mock-vlm", 0.0),
+        Box::new(MockVlmProvider {
+            description: "by the run's provider",
+        }),
+    );
+    let run = crate::vlm::RunProvider::new(Some(own));
+    let db = test_db();
+    // Nothing is registered in the process: only the run has a provider.
+    let ingest = ingest_file_with_policy(&db, &pdf, &policy);
+    let result = crate::vlm::in_run(Some(run), ingest).await.unwrap();
+    assert_eq!(result.vlm_descriptions, 2, "{result:?}");
+    reset_multimodal_test_providers();
+}

@@ -42,6 +42,7 @@ fn active_capability_provider_id(config: &ArchonConfig) -> &'static str {
                 "anthropic-oauth"
             }
         }
+        "local" => "local",
         _ => "unknown",
     }
 }
@@ -87,6 +88,41 @@ mod tests {
             "archon run-agent",
         )
         .expect("Codex subagent support should be capability-enabled after provider-neutral executor tests");
+    }
+
+    #[test]
+    fn local_allows_coding_pipeline() {
+        let mut config = ArchonConfig::default();
+        config.llm.provider = "local".into();
+
+        ensure_active_provider_supports(
+            &config,
+            ProviderCapability::PipelineCoding,
+            "archon pipeline run",
+        )
+        .expect("local provider pipeline coding support should be capability-enabled");
+
+        ensure_active_provider_supports(
+            &config,
+            ProviderCapability::PipelineResearch,
+            "archon pipeline research",
+        )
+        .expect("local provider research pipeline support should be capability-enabled");
+
+        ensure_active_provider_supports(
+            &config,
+            ProviderCapability::PipelineGametheory,
+            "archon gametheory run",
+        )
+        .expect("local provider gametheory support should be capability-enabled");
+
+        let err =
+            ensure_active_provider_supports(&config, ProviderCapability::Vision, "archon vision")
+                .expect_err("local provider must not claim vision support");
+        assert!(
+            err.to_string().contains("does not support"),
+            "unexpected gate error: {err}"
+        );
     }
 
     #[test]

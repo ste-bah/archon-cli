@@ -311,3 +311,64 @@ fn a_cleared_log_does_not_serve_counts_from_before_the_clear() {
         "the cache survived the clear and still describes the cleared conversation"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Two runs at once must not share a store
+// ---------------------------------------------------------------------------
+
+/// The projection's tests open one store per `TempDir`, so two test binaries
+/// running concurrently — which is what a CI matrix does — cannot meet on one
+/// sqlite file and fail with `database is locked`.
+///
+/// This asserts the property directly rather than trusting the helper: eight
+/// stores are opened and folded at once, on the same thread pool the harness
+/// uses, and each must see only its own session. A fixed name under
+/// `std::env::temp_dir()` would make them one file and the fold would see
+/// another store's messages (the failure shows as a wrong count rather than a
+/// lock error, which is the harder symptom to read).
+#[test]
+fn concurrent_stores_do_not_share_a_database_file() {
+    let stores: Vec<(tempfile::TempDir, SessionStore, String)> = (0..8).map(|_| store()).collect();
+    let paths: std::collections::BTreeSet<String> = stores
+        .iter()
+        .map(|(dir, _, _)| dir.path().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(
+        paths.len(),
+        8,
+        "every store got its own directory: {paths:?}"
+    );
+
+    let counts: Vec<u64> = std::thread::scope(|scope| {
+        let handles: Vec<_> = stores
+            .iter()
+            .enumerate()
+            .map(|(index, (_, store, session))| {
+                scope.spawn(move || {
+                    // A different number of messages per store: a shared file
+                    // would make every count equal to the largest.
+                    for seq in 0..=index as u64 {
+                        store
+                            .save_message(session, seq, &message("user", &format!("m{seq}")))
+                            .expect("message");
+                    }
+                    store
+                        .project(session, &SessionStatsProjection)
+                        .expect("project")
+                        .state
+                        .message_count
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("join"))
+            .collect()
+    });
+
+    assert_eq!(
+        counts,
+        (1..=8).collect::<Vec<u64>>(),
+        "each store folded only its own log"
+    );
+}

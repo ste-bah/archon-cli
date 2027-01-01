@@ -239,6 +239,9 @@ pub(super) fn diagnose(
     ))
 }
 
+// The same private helper file is compiled into the remedy subcommand too; each
+// module keeps its own copy rather than a cross-module path into the other.
+#[allow(clippy::duplicate_mod)]
 #[path = "workflow_acceptance_requirement_addition.rs"]
 mod addition;
 use addition::asks_to_add;

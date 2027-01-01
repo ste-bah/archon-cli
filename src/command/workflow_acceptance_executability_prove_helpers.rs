@@ -293,8 +293,7 @@ pub(in crate::command::workflow_task_set::executability) fn last_stderr_line(
     stderr
         .lines()
         .filter(|line| !line.trim().is_empty())
-        .filter(|line| !(line.starts_with("archon-mutation-") && line.contains(markers.nonce())))
-        .last()
+        .rfind(|line| !(line.starts_with("archon-mutation-") && line.contains(markers.nonce())))
         .map_or_else(|| "(none)".to_string(), |line| format!("{line:?}"))
 }
 

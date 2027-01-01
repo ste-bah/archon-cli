@@ -15,6 +15,9 @@ const MAX_ATTACHMENTS: usize = 8;
 
 #[derive(Debug, Clone)]
 pub struct WebChatBackendOutput {
+    /// False when the turn gave no reply: it was stopped before the message was sent, or the
+    /// session failed. `policy_reason` then says why, and `attachments` what became of each file.
+    pub accepted: bool,
     pub reply: String,
     pub policy_reason: String,
     pub attachments: Vec<WebChatAttachment>,
@@ -47,6 +50,11 @@ pub struct WebChatAttachment {
     /// Absent id and empty id are different facts, so this is never `""`.
     #[serde(default)]
     pub document_id: Option<String>,
+    /// What went wrong with this attachment after it was stored: the ingest failed, a stage after
+    /// the ingest failed (`document_id` is then set: the text is in the store), or the ingest was
+    /// not attempted. `null` when nothing did.
+    #[serde(default)]
+    pub failure: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
@@ -149,11 +157,13 @@ pub(crate) async fn submit_handler(
             Err(err) => {
                 response.accepted = false;
                 response.policy_reason = format!("chat runtime failed: {err}");
-                state.live.record(
-                    "web.chat.failed",
-                    format!("web chat turn {} failed", response.message_id),
-                );
             }
+        }
+        if !response.accepted {
+            state.live.record(
+                "web.chat.failed",
+                format!("web chat turn {} failed", response.message_id),
+            );
         }
     }
     if response.accepted
@@ -181,6 +191,7 @@ fn apply_backend_output(
     response: &mut WebChatSubmitResponse,
     output: WebChatBackendOutput,
 ) -> Vec<WebChatAttachment> {
+    response.accepted = output.accepted;
     response.reply = output.reply;
     response.policy_reason = output.policy_reason;
     response.attachments = output.attachments.clone();
@@ -389,6 +400,7 @@ fn metadata_only(attachment: &WebChatAttachment) -> WebChatAttachment {
         data_base64: None,
         stored_path: attachment.stored_path.clone(),
         document_id: attachment.document_id.clone(),
+        failure: attachment.failure.clone(),
     }
 }
 

@@ -17,9 +17,7 @@ pub(super) fn normalise_compact_json(token: &str) -> Option<String> {
             continue;
         }
         let key_start = cursor + 1;
-        let Some(key_end) = string_end(bytes, key_start) else {
-            return None;
-        };
+        let key_end = string_end(bytes, key_start)?;
         let key = &token[key_start..key_end];
         let mut value_start = key_end + 1;
         while bytes.get(value_start).is_some_and(u8::is_ascii_whitespace) {

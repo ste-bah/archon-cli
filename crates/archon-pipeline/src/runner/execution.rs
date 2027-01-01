@@ -353,10 +353,9 @@ fn provider_retry_after(error: &anyhow::Error) -> Option<Duration> {
         retry_after_secs: Some(retry_after_secs),
         ..
     }) = error.downcast_ref::<LlmError>()
+        && matches!(status, None | Some(429 | 529))
     {
-        if matches!(status, None | Some(429 | 529)) {
-            return Some(Duration::from_secs(*retry_after_secs).min(PIPELINE_OVERLOAD_BACKOFF_CAP));
-        }
+        return Some(Duration::from_secs(*retry_after_secs).min(PIPELINE_OVERLOAD_BACKOFF_CAP));
     }
     if let Some(LlmError::RateLimited {
         pipeline_retry_after_secs: Some(retry_after_secs),

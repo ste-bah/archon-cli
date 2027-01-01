@@ -29,10 +29,10 @@ pub use commands::commands_args::*;
 pub use commands::{Commands, TrustAction};
 pub use data_actions::data_actions_args::*;
 pub use data_actions::{
-    BehaviourAction, ConstellationAction, DocsAction, DocsIndexDaemonAction, KbAction,
-    LearningAction, LearningGnnAction, MeaningAction, MemoryAction, PluginAction, ProvAction,
-    RemoteAction, RetrospectiveAnalyzerArg, SelfAction, SelfPlansAction, SelfTrustAction,
-    StyleAction,
+    BehaviourAction, ConstellationAction, CorpusIndexAction, DocsAction, DocsIndexDaemonAction,
+    KbAction, LearningAction, LearningGnnAction, MeaningAction, MemoryAction, PluginAction,
+    ProvAction, RemoteAction, RetrospectiveAnalyzerArg, SelfAction, SelfPlansAction,
+    SelfTrustAction, StyleAction,
 };
 pub use permissions_actions::PermissionsAction;
 pub use reasoning_actions::{BriefingAction, ReasoningAction, ReasoningCostAction};
