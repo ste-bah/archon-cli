@@ -206,8 +206,8 @@ pub(super) fn hybrid_policy() -> archon_policy::EffectivePolicy {
 }
 
 /// `table_pdf(tag)` at `dir/name`, or `None` on a host that cannot run the sidecar's default
-/// engine: no pdftotext, or no Python. Then a line names the test and what is missing, or where
-/// the runner declares it (`ARCHON_TEST_REQUIRE_PDF_TOOLS=1`) the test fails
+/// engine: no pdftotext of poppler's, or no Python. Then a line names the test and what is
+/// missing, or where the runner declares it (`ARCHON_TEST_REQUIRE_PDF_TOOLS=1`) the test fails
 /// (`archon_test_support::pdf_test_gate`).
 pub(super) fn write_pdf(dir: &Path, name: &str, tag: &str) -> Option<PathBuf> {
     write_pdf_if(dir, name, tag, None)
@@ -221,17 +221,10 @@ pub(super) fn write_pdf_for_hybrid(dir: &Path, name: &str, tag: &str) -> Option<
 }
 
 fn write_pdf_if(dir: &Path, name: &str, tag: &str, imports: Option<&str>) -> Option<PathBuf> {
-    use archon_test_support::pdf_test_gate::{Lack, PdfTool};
     let pdf = archon_policy::EffectivePolicy::default().docs.pdf;
     let python = archon_docs::pdf_native_source::PdfNativeSource::interpreter_for(&pdf).0;
-    let mut lacks = Vec::new();
-    if std::process::Command::new("pdftotext")
-        .arg("-v")
-        .output()
-        .is_err()
-    {
-        lacks.push(Lack::new(PdfTool::Poppler, "poppler's pdftotext"));
-    }
+    let pdftotext = archon_test_support::pdf_test_gate::missing_pdftotext("pdftotext");
+    let mut lacks = Vec::from_iter(pdftotext);
     lacks.extend(archon_test_support::pdf_test_gate::missing_python(
         &python, &python, imports,
     ));

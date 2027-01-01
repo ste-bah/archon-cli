@@ -235,18 +235,14 @@ impl LocalEmbeddingProvider for HistogramProvider {
 /// Python, `ARCHON_TEST_REQUIRE_PDF_PACKAGES=1` for the packages of an engine other than `tsv`) it
 /// fails, because a skipped test proves nothing there (`archon_test_support::pdf_test_gate`).
 fn native_pdf_route(test: &str, policy: &EffectivePolicy) -> bool {
-    use archon_test_support::pdf_test_gate::{Lack, PdfTool};
     let pdf = &policy.docs.pdf;
     let python = archon_docs::pdf_native_source::PdfNativeSource::interpreter_for(pdf).0;
     let imports = match pdf.pdf_native_engine {
         PdfNativeEngine::Tsv => None,
         _ => Some("import pymupdf, pymupdf.layout, pymupdf4llm"),
     };
-    let mut lacks = Vec::new();
-    let pdftotext = std::process::Command::new("pdftotext").arg("-v").output();
-    if !pdftotext.is_ok_and(|o| o.status.success()) {
-        lacks.push(Lack::new(PdfTool::Poppler, "poppler's pdftotext"));
-    }
+    let pdftotext = archon_test_support::pdf_test_gate::missing_pdftotext("pdftotext");
+    let mut lacks = Vec::from_iter(pdftotext);
     lacks.extend(archon_test_support::pdf_test_gate::missing_python(
         &python, &python, imports,
     ));

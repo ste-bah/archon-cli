@@ -17,12 +17,15 @@
 //! Whether `CI` is set does not matter: a hosted runner without the tools skips, and only a
 //! workflow job that installs them, or a runner that has them, sets a variable.
 //!
-//! The interpreter probe below starts its child with `std::process::Command`: this crate cannot
-//! use `archon_shell::spawn` (`archon-shell` dev-depends on it), and the spawn lint of
-//! `archon-shell` counts this crate as test code.
+//! A `pdftotext` that is not poppler's (xpdf has one of the same name), or that has no `-tsv`
+//! option, counts as missing: the sidecar reads a PDF with `pdftotext -tsv`.
+//!
+//! The probes below start their child with `std::process::Command`: this crate cannot use
+//! `archon_shell::spawn` (`archon-shell` dev-depends on it), and the spawn lint of `archon-shell`
+//! counts this crate as test code.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Set to `1` by a runner that has poppler and Python; any other value, or none, declares nothing.
 pub const REQUIRE_PDF_TOOLS_ENV: &str = "ARCHON_TEST_REQUIRE_PDF_TOOLS";
@@ -145,17 +148,61 @@ pub fn pdf_tools_present(test: &str, lacks: &[Lack]) -> bool {
     }
 }
 
-/// What of poppler's programs is not found, each named with why. `tools` is archon's own lookup,
+/// What of poppler's programs is not found, each named with why; a `pdftotext` that is found but
+/// is no use to the sidecar ([`missing_pdftotext`]) is missing too. `tools` is archon's own lookup,
 /// `archon_docs::poppler_tools()` (`ARCHON_PDFTOTEXT_BIN` and its siblings, the `PATH`, the
 /// common folders), so a test looks for poppler as an ingest and `docs doctor` do.
 pub fn missing_poppler<'a>(
     tools: impl IntoIterator<Item = (&'a str, Result<PathBuf, String>)>,
 ) -> Vec<Lack> {
+    missing_of(tools, |path| missing_pdftotext(path))
+}
+
+/// [`missing_poppler`] with the check of the `pdftotext` that was found passed in.
+fn missing_of<'a>(
+    tools: impl IntoIterator<Item = (&'a str, Result<PathBuf, String>)>,
+    check_pdftotext: impl Fn(&Path) -> Option<Lack>,
+) -> Vec<Lack> {
     tools
         .into_iter()
-        .filter_map(|(name, found)| found.err().map(|why| (name, why)))
-        .map(|(name, why)| Lack::new(PdfTool::Poppler, format!("poppler's {name} ({why})")))
+        .filter_map(|(name, found)| match found {
+            Err(why) => Some(poppler_lack(name, &why)),
+            Ok(path) if name == "pdftotext" => check_pdftotext(&path),
+            Ok(_) => None,
+        })
         .collect()
+}
+
+fn poppler_lack(name: &str, why: &str) -> Lack {
+    Lack::new(PdfTool::Poppler, format!("poppler's {name} ({why})"))
+}
+
+/// The lack of a `pdftotext` the sidecar can use, when `program` (a path, or a name on the `PATH`)
+/// does not start, is not poppler's, or has no `-tsv` option ([`pdftotext_fault`]).
+pub fn missing_pdftotext(program: impl AsRef<OsStr>) -> Option<Lack> {
+    let program = program.as_ref();
+    // What it prints, on either stream. The exit status is not looked at: it is 99 for a usage text
+    // in some versions.
+    let prints = |flag: &str| {
+        let output = std::process::Command::new(program).arg(flag).output()?;
+        let both = [output.stdout, output.stderr].concat();
+        Ok::<_, std::io::Error>(String::from_utf8_lossy(&both).into_owned())
+    };
+    let fault = match prints("-v").and_then(|version| Ok((version, prints("-h")?))) {
+        Ok((version, usage)) => pdftotext_fault(&version, &usage)?.to_string(),
+        Err(why) => why.to_string(),
+    };
+    Some(poppler_lack("pdftotext", &fault))
+}
+
+/// Why a `pdftotext` that prints `version` for `-v` and `usage` for `-h` is no use to the sidecar.
+/// Poppler's names the Poppler Developers in its version text; xpdf's does not.
+fn pdftotext_fault(version: &str, usage: &str) -> Option<&'static str> {
+    if !version.to_lowercase().contains("poppler") {
+        return Some("the one found is not poppler's");
+    }
+    let has_tsv = usage.split_whitespace().any(|word| word == "-tsv");
+    (!has_tsv).then_some("the one found has no -tsv option")
 }
 
 /// For a test that runs poppler's programs for real: whether `tools` (as [`missing_poppler`]

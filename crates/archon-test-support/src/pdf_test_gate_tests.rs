@@ -131,7 +131,7 @@ fn only_the_poppler_programs_not_found_are_missing() {
             Err("ARCHON_PDFTOPPM_BIN names no file".to_string()),
         ),
     ];
-    let lacks = missing_poppler(tools);
+    let lacks = missing_of(tools, |_| None);
     assert_eq!(
         lacks,
         vec![
@@ -143,5 +143,53 @@ fn only_the_poppler_programs_not_found_are_missing() {
         ]
     );
     let all_found = [("pdftotext", Ok(PathBuf::from("/opt/poppler/pdftotext")))];
-    assert!(missing_poppler(all_found).is_empty());
+    assert!(missing_of(all_found, |_| None).is_empty());
+}
+
+/// Only `pdftotext` is checked beyond being found, and what the check says is the lack.
+#[test]
+fn a_pdftotext_that_is_found_but_no_use_is_missing() {
+    let found = |name| (name, Ok(PathBuf::from("/opt/xpdf").join(name)));
+    let lack = poppler_lack("pdftotext", "the one found is not poppler's");
+    let lacks = missing_of([found("pdftotext"), found("pdfimages")], |path| {
+        assert_eq!(path, Path::new("/opt/xpdf/pdftotext"));
+        Some(lack.clone())
+    });
+    assert_eq!(lacks, [lack]);
+}
+
+#[test]
+fn only_poppler_s_pdftotext_with_the_tsv_option_is_of_use() {
+    let poppler = "pdftotext version 24.02.0\n\
+                   Copyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\n\
+                   Copyright 1996-2011, 2022 Glyph & Cog, LLC\n";
+    let xpdf = "pdftotext version 4.05 [www.xpdfreader.com]\n\
+                Copyright 1996-2024 Glyph & Cog, LLC\n";
+    let with_tsv = "  -tsv                 : generate a simple TSV file\n";
+    let without = "  -cfg <string>          : configuration file to use in place of .xpdfrc\n";
+    assert_eq!(pdftotext_fault(poppler, with_tsv), None);
+    assert_eq!(
+        pdftotext_fault(poppler, without),
+        Some("the one found has no -tsv option")
+    );
+    for usage in [with_tsv, without] {
+        assert_eq!(
+            pdftotext_fault(xpdf, usage),
+            Some("the one found is not poppler's")
+        );
+    }
+}
+
+#[test]
+fn a_pdftotext_that_does_not_start_is_missing() {
+    let nowhere = std::env::temp_dir()
+        .join("no-such-folder")
+        .join("pdftotext");
+    let lack = missing_pdftotext(nowhere).expect("a program that is not there");
+    assert_eq!(lack.tool, PdfTool::Poppler);
+    assert!(
+        lack.what.starts_with("poppler's pdftotext ("),
+        "{}",
+        lack.what
+    );
 }

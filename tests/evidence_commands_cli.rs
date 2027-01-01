@@ -241,11 +241,12 @@ fn text_pdf(title: &str) -> Vec<u8> {
 /// Whether this host has what the `tsv` engine of the workspace's policy needs (poppler and
 /// Python). Without it the test says so and stops; where `ARCHON_TEST_REQUIRE_PDF_TOOLS=1` it
 /// fails, because a skip proves nothing there (`archon_test_support::pdf_test_gate`). The faults
-/// that `archon docs doctor` writes to stderr name what is missing.
+/// that `archon docs doctor` writes to stderr name what is missing. The doctor asks only whether
+/// the programs are there, so that the `pdftotext` is poppler's is asked here.
 fn host_reads_pdfs(ws: &Workspace) -> bool {
     let doctor = ws.run(&["docs", "doctor"]);
     // The `tsv` engine needs poppler and Python, which one declaration covers.
-    let lacks: Vec<_> = (!doctor.ok)
+    let mut lacks: Vec<_> = (!doctor.ok)
         .then(|| {
             let what = format!("what `archon docs doctor` checks: {}", doctor.stderr.trim());
             archon_test_support::pdf_test_gate::Lack::new(
@@ -255,6 +256,9 @@ fn host_reads_pdfs(ws: &Workspace) -> bool {
         })
         .into_iter()
         .collect();
+    if doctor.ok {
+        lacks = archon_test_support::pdf_test_gate::missing_poppler(archon_docs::poppler_tools());
+    }
     let test = archon_test_support::pdf_test_gate::this_test();
     archon_test_support::pdf_test_gate::pdf_tools_present(&test, &lacks)
 }

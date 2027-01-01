@@ -126,15 +126,8 @@ fn arg(path: &Path) -> String {
 fn host_runs_the_sidecar() -> bool {
     let pdf = archon_policy::EffectivePolicy::default().docs.pdf;
     let python = archon_docs::pdf_native_source::PdfNativeSource::interpreter_for(&pdf).0;
-    use archon_test_support::pdf_test_gate::{Lack, PdfTool};
-    let mut lacks = Vec::new();
-    if std::process::Command::new("pdftotext")
-        .arg("-v")
-        .output()
-        .is_err()
-    {
-        lacks.push(Lack::new(PdfTool::Poppler, "poppler's pdftotext"));
-    }
+    let pdftotext = archon_test_support::pdf_test_gate::missing_pdftotext("pdftotext");
+    let mut lacks = Vec::from_iter(pdftotext);
     lacks.extend(archon_test_support::pdf_test_gate::missing_python(
         &python, &python, None,
     ));

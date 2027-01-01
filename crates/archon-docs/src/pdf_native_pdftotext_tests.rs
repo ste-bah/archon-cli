@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::super::PdfNativeSource;
-use crate::tool_path::PDFTOTEXT_ENV;
+use crate::tool_path::{PDFTOTEXT_ENV, command_path};
 
 /// The exit code of libtest for options it does not know, and so of the planted program.
 const PLANTED_EXIT: i32 = 101;
@@ -47,6 +47,13 @@ fn test_pdf(folder: &Path) -> PathBuf {
     pdf
 }
 
+/// Whether the `pdftotext` that archon finds here is one the reader cannot use: xpdf's has the same
+/// name and no `-tsv` option (`archon_test_support::pdf_test_gate`).
+fn host_has_another_pdftotext() -> bool {
+    command_path("pdftotext", PDFTOTEXT_ENV)
+        .is_ok_and(|found| archon_test_support::pdf_test_gate::missing_pdftotext(found).is_some())
+}
+
 #[tokio::test]
 #[serial_test::serial(docs_global_state)]
 async fn pdf_native_a_pdftotext_in_the_working_directory_is_never_run() {
@@ -73,8 +80,16 @@ async fn pdf_native_a_pdftotext_in_the_working_directory_is_never_run() {
     let mut cmd = source.sidecar_command(source.run_args(&pdf)).unwrap();
     in_the_project(&mut cmd);
     let out = cmd.output().await.unwrap();
-    // Read by the pdftotext of this host, or a missing dependency where the host has none.
     let said = String::from_utf8_lossy(&out.stderr);
+    let planted_ran = said.contains(&format!("pdftotext -tsv exited {PLANTED_EXIT}"));
+    assert!(!planted_ran, "{}: {said}", out.status);
+    if host_has_another_pdftotext() {
+        // That one ran, by its full path, and refused the option.
+        assert_eq!(out.status.code(), Some(3), "{said}");
+        assert!(said.contains("pdftotext -tsv exited"), "{said}");
+        return;
+    }
+    // Read by the pdftotext of this host, or a missing dependency where the host has none.
     assert!(
         matches!(out.status.code(), Some(0 | 4)),
         "{}: {said}",

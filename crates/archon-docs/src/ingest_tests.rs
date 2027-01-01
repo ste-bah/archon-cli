@@ -237,16 +237,10 @@ pub(crate) fn host_has_pdf_tools(needs: PdfNeeds) -> bool {
 /// is looked up as the ingest looks it up (`ARCHON_PDFTOTEXT_BIN`, the PATH, the common
 /// folders) and the interpreter as the sidecar's is (`PdfNativeSource::interpreter_for`).
 fn missing_pdf_tools(needs: PdfNeeds) -> Vec<archon_test_support::pdf_test_gate::Lack> {
-    use archon_test_support::pdf_test_gate::{Lack, PdfTool};
-    let mut missing = Vec::new();
     let pdftotext = crate::tool_path::command_path("pdftotext", "ARCHON_PDFTOTEXT_BIN");
-    let run = |tool| std::process::Command::new(tool).arg("-v").output();
-    if let Err(why) = pdftotext.and_then(run) {
-        missing.push(Lack::new(
-            PdfTool::Poppler,
-            format!("poppler's pdftotext ({why})"),
-        ));
-    }
+    let pdftotext = pdftotext.map_err(|why| why.to_string());
+    let mut missing =
+        archon_test_support::pdf_test_gate::missing_poppler([("pdftotext", pdftotext)]);
     if needs == PdfNeeds::Poppler {
         return missing;
     }
